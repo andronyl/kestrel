@@ -102,7 +102,22 @@
 #define SYS_madvise		90
 #define SYS_pread		91
 #define SYS_pwrite		92
+#define SYS_socket		93
+#define SYS_socketpair		94
+#define SYS_bind		95
+#define SYS_listen		96
+#define SYS_accept4		97
+#define SYS_connect		98
+#define SYS_getsockname		99
+#define SYS_getpeername		100
+#define SYS_sendmsg		101
+#define SYS_recvmsg		102
+#define SYS_shutdown		103
+#define SYS_setsockopt		104
+#define SYS_getsockopt		105
+#define SYS_readv		106
+#define SYS_writev		107
 
-#define NR_SYSCALLS		93
+#define NR_SYSCALLS		108
 
 #endif

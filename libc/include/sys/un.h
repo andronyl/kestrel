@@ -9,4 +9,6 @@ struct sockaddr_un {
 	char		sun_path[108];
 };
 
+#define SUN_LEN(s)	(sizeof(sa_family_t) + __builtin_strlen((s)->sun_path))
+
 #endif

@@ -112,6 +112,26 @@ long sys_utimensat(int dirfd, const char *path,
 long sys_pread(int fd, void *buf, size_t n, uint32_t lo, uint32_t hi);
 long sys_pwrite(int fd, const void *buf, size_t n, uint32_t lo, uint32_t hi);
 
+/* sys_socket.c */
+struct __k_iovec;
+struct __k_msghdr;
+long sys_socket(int domain, int type, int proto);
+long sys_socketpair(int domain, int type, int proto, int *sv);
+long sys_bind(int fd, const void *addr, unsigned len);
+long sys_listen(int fd, int backlog);
+long sys_accept4(int fd, void *addr, unsigned *len, int flags);
+long sys_connect(int fd, const void *addr, unsigned len);
+long sys_getsockname(int fd, void *addr, unsigned *len);
+long sys_getpeername(int fd, void *addr, unsigned *len);
+long sys_sendmsg(int fd, const struct __k_msghdr *msg, int flags);
+long sys_recvmsg(int fd, struct __k_msghdr *msg, int flags);
+long sys_shutdown(int fd, int how);
+long sys_setsockopt(int fd, int level, int name, const void *val,
+    unsigned len);
+long sys_getsockopt(int fd, int level, int name, void *val, unsigned *len);
+long sys_readv(int fd, const struct __k_iovec *iov, int n);
+long sys_writev(int fd, const struct __k_iovec *iov, int n);
+
 /* sys_mm.c */
 long sys_mmap(uintptr_t addr, size_t len, int prot, int flags, int fd,
     uint32_t pgoff);

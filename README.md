@@ -86,9 +86,10 @@ The kernel is a Multiboot ELF, so other Multiboot loaders work too. Pass
 - Drivers for VGA text mode with ANSI escapes, the PS/2 keyboard and
   mouse, the 16550 UART, the 8254 timer, the CMOS clock, and a frame
   buffer (`/dev/fb0`) on the Bochs/VirtualBox graphics adapter
+- Unix domain sockets, with descriptor passing and peer credentials
 - `mmap`, `munmap` and `mprotect`: anonymous and file mappings, shared
   or private, and device memory
-- 93 system calls; [docs/design.md](docs/design.md) lists them
+- 108 system calls; [docs/design.md](docs/design.md) lists them
 
 **C library** (`libc/`): stdio, a `printf`/`scanf` family including
 floating point, `malloc`, strings, `stdlib`, wrappers for every system
@@ -133,8 +134,8 @@ the test suite checks behaviour against it, but a lot does not exist yet:
 
 - **No threads.** There is no `pthread_*`, so each process is single
   threaded.
-- **No sockets or networking.** The headers exist so that programs build,
-  but the calls fail.
+- **No networking.** Unix domain sockets work (stream, datagram, passing
+  descriptors), but there is no network stack, so `AF_INET` sockets fail.
 - **No persistent storage.** There are no disk drivers. Everything lives in
   RAM and is rebuilt from the initrd at each boot.
 - **No `aio`, message queues or semaphores.**

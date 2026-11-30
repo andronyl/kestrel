@@ -174,6 +174,24 @@ process that reads it gets `SIGTTIN`; one that writes to it gets
 `SIGTTOU` if `TOSTOP` is set. When the controlling process exits, the
 foreground group gets `SIGHUP`.
 
+## Sockets
+
+Unix domain sockets (`net/unix.c`) come in stream, datagram and
+sequenced-packet types, named by a file (`bind` creates an `S_IFSOCK`
+node whose inode points at the socket) or by a name in the abstract
+namespace. Each socket has a receive queue of messages, limited to
+256 KiB; a sender appends to the queue of the socket it sends to and
+sleeps while it is full. Messages carry the sender's credentials and any
+descriptors passed with `SCM_RIGHTS`, which hold references to the open
+files until they are received. A stream read can span messages but stops
+before one that carries descriptors, so they arrive with their own bytes.
+A connecting socket is connected as soon as its connection is queued on
+the listener; `accept` hands over the other end later. `SO_PEERCRED`
+reports the peer's process and user. There is no collector for sockets
+that end up passed over themselves.
+
+There is no network stack: `AF_INET` sockets fail with `EAFNOSUPPORT`.
+
 ## Graphics and input
 
 `dev/fb.c` drives the Bochs graphics adapter, which QEMU's standard VGA
@@ -212,6 +230,7 @@ negated errno values. The numbers are in `include/abi/syscall.h`.
 | Time | `nanosleep clock_gettime` |
 | Files | `open close read write pread pwrite lseek dup dup2 pipe fcntl ioctl ftruncate truncate poll statvfs fstatvfs` |
 | Memory | `mmap munmap mprotect msync madvise` |
+| Sockets | `socket socketpair bind listen accept4 connect getsockname getpeername sendmsg recvmsg shutdown setsockopt getsockopt readv writev` |
 | Metadata | `stat lstat fstat chmod fchmod chown fchown utimens access umask` |
 | Namespace | `mkdir rmdir mknod unlink link symlink readlink rename getdents chdir fchdir getcwd` |
 | Relative | `openat fstatat faccessat mkdirat mknodat unlinkat renameat linkat symlinkat readlinkat fchmodat fchownat utimensat` |

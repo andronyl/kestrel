@@ -16,6 +16,7 @@
 struct file;
 struct inode;
 struct pipe;
+struct unix_sock;
 struct proc;
 
 struct inode_ops {
@@ -89,6 +90,7 @@ struct inode {
 	void		*priv;
 
 	struct pipe	*pipe;		/* FIFO state while open */
+	struct unix_sock *sock;		/* socket bound to this name */
 	struct file_lock *locks;	/* fcntl() record locks */
 
 	/* Mount points */
@@ -110,6 +112,7 @@ struct file {
 #define DEV_DEVFS	2
 #define DEV_PIPEFS	3
 #define DEV_PROCFS	4
+#define DEV_SOCKFS	5
 
 #define MKDEV(maj, min)	(((maj) << 8) | (min))
 #define MAJOR(d)	(((d) >> 8) & 0xff)

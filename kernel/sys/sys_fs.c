@@ -5,7 +5,6 @@
 
 #include <abi/statvfs.h>
 
-#define SSIZE_MAX	0x7fffffff
 
 /* Copy in a path argument; returns an ERR_PTR on failure. */
 static char *get_path(const char *upath)

@@ -1,50 +1,24 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Sockets.  Only the AF_UNIX domain exists: socket(AF_INET, ...) fails
+ * with EAFNOSUPPORT, since Kestrel has no network stack.
+ */
 #ifndef _SYS_SOCKET_H
 #define _SYS_SOCKET_H
 
 #include <sys/types.h>
+#include <sys/uio.h>
+#include <abi/socket.h>
 
 typedef unsigned	socklen_t;
 typedef unsigned short	sa_family_t;
 
-#define AF_UNSPEC	0
-#define AF_UNIX		1
 #define AF_LOCAL	AF_UNIX
-#define AF_INET		2
-#define AF_INET6	10
 #define PF_UNSPEC	AF_UNSPEC
 #define PF_UNIX		AF_UNIX
 #define PF_LOCAL	AF_UNIX
 #define PF_INET		AF_INET
 #define PF_INET6	AF_INET6
-
-#define SOCK_STREAM	1
-#define SOCK_DGRAM	2
-#define SOCK_RAW	3
-#define SOCK_SEQPACKET	5
-#define SOCK_NONBLOCK	0x800
-#define SOCK_CLOEXEC	0x80000
-
-#define SOL_SOCKET	1
-#define SO_REUSEADDR	2
-#define SO_TYPE		3
-#define SO_ERROR	4
-#define SO_KEEPALIVE	9
-#define SO_LINGER	13
-#define SO_RCVBUF	8
-#define SO_SNDBUF	7
-#define SO_PEERCRED	17
-
-#define SHUT_RD		0
-#define SHUT_WR		1
-#define SHUT_RDWR	2
-
-#define MSG_PEEK	0x2
-#define MSG_DONTWAIT	0x40
-#define MSG_WAITALL	0x100
-#define MSG_NOSIGNAL	0x4000
-
-#define SOMAXCONN	64
 
 struct sockaddr {
 	sa_family_t	sa_family;
@@ -54,9 +28,7 @@ struct sockaddr {
 struct sockaddr_storage {
 	sa_family_t	ss_family;
 	char		__data[126];
-};
-
-struct iovec;
+} __attribute__((aligned(8)));
 
 struct msghdr {
 	void		*msg_name;
@@ -68,10 +40,47 @@ struct msghdr {
 	int		msg_flags;
 };
 
+struct cmsghdr {
+	socklen_t	cmsg_len;
+	int		cmsg_level;
+	int		cmsg_type;
+};
+
+/* The sender's process and user, as SO_PEERCRED and SCM_CREDENTIALS see it. */
+struct ucred {
+	pid_t	pid;
+	uid_t	uid;
+	gid_t	gid;
+};
+
 struct linger {
 	int	l_onoff;
 	int	l_linger;
 };
+
+#define __CMSG_ALIGN(n)	(((n) + sizeof(long) - 1) & ~(sizeof(long) - 1))
+#define CMSG_ALIGN(n)	__CMSG_ALIGN(n)
+#define CMSG_DATA(c)	((unsigned char *)((struct cmsghdr *)(c) + 1))
+#define CMSG_SPACE(n)	(sizeof(struct cmsghdr) + __CMSG_ALIGN(n))
+#define CMSG_LEN(n)	(sizeof(struct cmsghdr) + (n))
+#define CMSG_FIRSTHDR(m) \
+	((size_t)(m)->msg_controllen >= sizeof(struct cmsghdr) ? \
+	    (struct cmsghdr *)(m)->msg_control : (struct cmsghdr *)0)
+#define CMSG_NXTHDR(m, c)	__cmsg_nxthdr((m), (c))
+
+static inline struct cmsghdr *__cmsg_nxthdr(struct msghdr *m,
+    struct cmsghdr *c)
+{
+	char *end = (char *)m->msg_control + m->msg_controllen;
+	char *next = (char *)c + __CMSG_ALIGN(c->cmsg_len);
+
+	if (c->cmsg_len < sizeof(*c) ||
+	    next + sizeof(struct cmsghdr) > end)
+		return (struct cmsghdr *)0;
+	if (next + __CMSG_ALIGN(((struct cmsghdr *)next)->cmsg_len) > end)
+		return (struct cmsghdr *)0;
+	return (struct cmsghdr *)next;
+}
 
 int socket(int domain, int type, int protocol);
 int socketpair(int domain, int type, int protocol, int fds[2]);
@@ -79,6 +88,8 @@ int bind(int fd, const struct sockaddr *addr, socklen_t len);
 int connect(int fd, const struct sockaddr *addr, socklen_t len);
 int listen(int fd, int backlog);
 int accept(int fd, struct sockaddr *restrict addr, socklen_t *restrict len);
+int accept4(int fd, struct sockaddr *restrict addr, socklen_t *restrict len,
+    int flags);
 ssize_t send(int fd, const void *buf, size_t n, int flags);
 ssize_t recv(int fd, void *buf, size_t n, int flags);
 ssize_t sendto(int fd, const void *buf, size_t n, int flags,
@@ -95,5 +106,7 @@ int getsockname(int fd, struct sockaddr *restrict addr,
     socklen_t *restrict len);
 int getpeername(int fd, struct sockaddr *restrict addr,
     socklen_t *restrict len);
+int sockatmark(int fd);
+int getpeereid(int fd, uid_t *uid, gid_t *gid);
 
 #endif

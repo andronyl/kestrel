@@ -38,7 +38,7 @@
 #define HOST_NAME_MAX	64
 #define MAX_CANON	512
 #define MAX_INPUT	1024
-#define IOV_MAX		16
+#define IOV_MAX		1024
 
 #define _POSIX_ARG_MAX		4096
 #define _POSIX_CHILD_MAX	25

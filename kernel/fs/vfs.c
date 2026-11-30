@@ -459,6 +459,10 @@ int vfs_open(const char *path, int flags, mode_t mode, struct file **out)
 		err = -ELOOP;
 		goto out;
 	}
+	if (S_ISSOCK(ino->mode)) {
+		err = -ENXIO;		/* sockets are reached with connect() */
+		goto out;
+	}
 	if (ino->iops && ino->iops->open_existing) {
 		struct file *f = ino->iops->open_existing(ino);
 		if (IS_ERR(f)) {

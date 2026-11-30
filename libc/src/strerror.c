@@ -53,6 +53,7 @@ static const char *const errors[] = {
 	[EADDRINUSE]	= "Address already in use",
 	[ECONNREFUSED]	= "Connection refused",
 	[ENOTSOCK]	= "Socket operation on non-socket",
+	[EPROTOTYPE]	= "Protocol wrong type for socket",
 	[EPROTONOSUPPORT] = "Protocol not supported",
 	[EISCONN]	= "Transport endpoint is already connected",
 	[ENOTCONN]	= "Transport endpoint is not connected",

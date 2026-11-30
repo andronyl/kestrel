@@ -26,6 +26,8 @@ typedef int32_t		ssize_t;
 #define KERNEL_RELEASE	"0.1.0"
 
 #define ARRAY_SIZE(a)	(sizeof(a) / sizeof((a)[0]))
+#define SSIZE_MAX	0x7fffffff
+
 #define MIN(a, b)	((a) < (b) ? (a) : (b))
 #define MAX(a, b)	((a) > (b) ? (a) : (b))
 #define ALIGN_UP(x, a)	(((x) + ((a) - 1)) & ~((a) - 1))
