@@ -1,0 +1,8 @@
+# System-wide login shell setup.
+PATH=/bin:/sbin
+PS1='$PWD # '
+export PATH PS1
+umask 022
+if [ -r /etc/motd ]; then
+	cat /etc/motd
+fi

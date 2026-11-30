@@ -1,0 +1,3 @@
+# Run once by init at boot, before the console shell starts.
+mkdir -p /tmp /root /home
+chmod 1777 /tmp
