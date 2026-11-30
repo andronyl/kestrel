@@ -312,7 +312,7 @@ int tty_open(struct tty *tty, struct file *f)
 	struct proc *p = current;
 
 	f->priv = tty;
-	if (p && !(f->flags & O_NOCTTY) && p->sid == p->pid && !p->ctty &&
+	if (p && !(f->flags & O_NOCTTY) && p->sid == p->tgid && !p->ctty &&
 	    tty->sid == 0) {
 		p->ctty = tty;
 		tty->sid = p->sid;
@@ -585,7 +585,7 @@ int tty_ioctl(struct file *f, unsigned long req, void *arg)
 		return 0;
 	}
 	case TIOCSCTTY:
-		if (p->sid != p->pid || p->ctty)
+		if (p->sid != p->tgid || p->ctty)
 			return -EPERM;
 		if (tty->sid && tty->sid != p->sid)
 			return -EPERM;
@@ -596,7 +596,7 @@ int tty_ioctl(struct file *f, unsigned long req, void *arg)
 	case TIOCNOTTY:
 		if (p->ctty != tty)
 			return -ENOTTY;
-		if (p->sid == p->pid)
+		if (p->sid == p->tgid)
 			tty_hangup(tty);
 		else
 			p->ctty = NULL;

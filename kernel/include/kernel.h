@@ -49,6 +49,7 @@ __attribute__((noreturn)) void kmain(uint32_t magic, uint32_t mbi_phys);
 void printk(const char *fmt, ...) __printf(1, 2);
 void vprintk(const char *fmt, va_list ap);
 int snprintf(char *buf, size_t size, const char *fmt, ...) __printf(3, 4);
+void random_bytes(void *buf, size_t n);	/* fs/devfs.c; not cryptographic */
 int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap);
 void panic(const char *fmt, ...) __printf(1, 2) __noreturn;
 

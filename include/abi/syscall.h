@@ -117,7 +117,13 @@
 #define SYS_getsockopt		105
 #define SYS_readv		106
 #define SYS_writev		107
+#define SYS_thread_create	108
+#define SYS_thread_exit		109
+#define SYS_set_tls		110
+#define SYS_gettid		111
+#define SYS_tgkill		112
+#define SYS_futex		113
 
-#define NR_SYSCALLS		108
+#define NR_SYSCALLS		114
 
 #endif

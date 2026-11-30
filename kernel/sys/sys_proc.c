@@ -117,7 +117,7 @@ long sys_waitpid(pid_t pid, int *ustatus, int options)
 
 long sys_getpid(void)
 {
-	return current->pid;
+	return current->tgid;
 }
 
 long sys_getppid(void)
@@ -127,11 +127,11 @@ long sys_getppid(void)
 
 long sys_brk(uintptr_t addr)
 {
-	struct addrspace *as = &current->as;
+	struct addrspace *as = current->as;
 
 	if (addr && addr - as->heap_start <= rlimit_cur(current, RLIMIT_DATA))
 		as_set_brk(as, addr);
-	return current->as.brk;
+	return current->as->brk;
 }
 
 long sys_getuid(void)  { return current->cred.uid; }
@@ -172,7 +172,7 @@ long sys_setpgid(pid_t pid, pid_t pgid)
 	if (pgid < 0)
 		return -EINVAL;
 	if (pid == 0)
-		pid = current->pid;
+		pid = current->tgid;
 	if (pgid == 0)
 		pgid = pid;
 
@@ -181,7 +181,7 @@ long sys_setpgid(pid_t pid, pid_t pgid)
 		return -ESRCH;
 	if (p->sid != current->sid)
 		return -EPERM;
-	if (p->sid == p->pid)
+	if (p->sid == p->tgid)
 		return -EPERM;	/* session leaders cannot move */
 	if (pgid != pid) {
 		bool found = false;
@@ -196,6 +196,7 @@ long sys_setpgid(pid_t pid, pid_t pgid)
 			return -EPERM;
 	}
 	p->pgid = pgid;
+	proc_sync_group(p);
 	return 0;
 }
 
@@ -212,10 +213,11 @@ long sys_setsid(void)
 
 	/* A group leader would end up in a different session from its group. */
 	for (struct proc *q = ptable; q < &ptable[NPROC]; q++)
-		if (q->state != P_UNUSED && q->pgid == p->pid)
+		if (q->state != P_UNUSED && q->pgid == p->tgid)
 			return -EPERM;
-	p->sid = p->pgid = p->pid;
+	p->sid = p->pgid = p->tgid;
 	p->ctty = NULL;
+	proc_sync_group(p);
 	return p->sid;
 }
 

@@ -16,8 +16,29 @@
 #define SHEBANG_MAX	128
 
 #define AT_NULL		0
+#define AT_PHDR		3
+#define AT_PHENT	4
+#define AT_PHNUM	5
 #define AT_PAGESZ	6
+#define AT_BASE		7
 #define AT_ENTRY	9
+#define AT_UID		11
+#define AT_EUID		12
+#define AT_GID		13
+#define AT_EGID		14
+#define AT_SECURE	23
+#define AT_RANDOM	25
+#define AT_EXECFN	31
+
+#define PT_PHDR		6
+
+/* What the auxiliary vector tells the program about itself. */
+struct aux_info {
+	uintptr_t	entry;
+	uintptr_t	phdr;		/* program headers in memory, or 0 */
+	unsigned	phnum;
+	uintptr_t	base;		/* interpreter load address, or 0 */
+};
 
 /* Copy bytes into an address space that need not be the active one. */
 static int as_copy_out(struct addrspace *as, uintptr_t va, const void *src,
@@ -111,12 +132,20 @@ static size_t count_strings(char *const v[], size_t *bytes)
  * argc, argv[], NULL, envp[], NULL, auxv[], AT_NULL, then the strings.
  */
 static int build_stack(struct addrspace *as, char *const argv[],
-    char *const envp[], uintptr_t entry, uintptr_t *sp_out)
+    char *const envp[], const struct aux_info *ai, uintptr_t *sp_out)
 {
-	size_t strbytes = 0;
+	size_t strbytes = 16;		/* AT_RANDOM's bytes come first */
 	size_t argc = count_strings(argv, &strbytes);
 	size_t envc = count_strings(envp, &strbytes);
-	uint32_t auxv[] = { AT_PAGESZ, PAGE_SIZE, AT_ENTRY, entry, AT_NULL, 0 };
+	const struct cred *c = &current->cred;
+	uint32_t auxv[] = {
+		AT_PHDR, ai->phdr, AT_PHENT, sizeof(struct elf32_phdr),
+		AT_PHNUM, ai->phnum, AT_PAGESZ, PAGE_SIZE, AT_BASE, ai->base,
+		AT_ENTRY, ai->entry, AT_UID, c->uid, AT_EUID, c->euid,
+		AT_GID, c->gid, AT_EGID, c->egid,
+		AT_SECURE, c->uid != c->euid || c->gid != c->egid,
+		AT_RANDOM, 0, AT_EXECFN, 0, AT_NULL, 0,
+	};
 	size_t vecbytes = (1 + argc + 1 + envc + 1) * 4 + sizeof(auxv);
 
 	if (strbytes + vecbytes > ARG_MAX)
@@ -132,6 +161,15 @@ static int build_stack(struct addrspace *as, char *const argv[],
 	uint32_t *vec = kmalloc(vecbytes);
 	if (!vec)
 		return -ENOMEM;
+
+	/* 16 random bytes, for stack protectors and hash seeds. */
+	uint8_t rnd[16];
+	random_bytes(rnd, sizeof(rnd));
+	as_copy_out(as, strp, rnd, sizeof(rnd));
+	auxv[ARRAY_SIZE(auxv) - 5] = strp;	/* AT_RANDOM */
+	strp += sizeof(rnd);
+	if (argc)
+		auxv[ARRAY_SIZE(auxv) - 3] = strp;	/* AT_EXECFN: argv[0] */
 
 	size_t i = 0;
 	vec[i++] = argc;
@@ -260,6 +298,41 @@ static char *absolute_path(const char *path)
 	return buf;
 }
 
+/*
+ * The new image has one thread.  End the others, and if the caller is not
+ * the original thread, take over its pid so that the parent still knows
+ * the process.
+ */
+static void become_sole_thread(void)
+{
+	struct proc *p = current, *L = p->leader;
+
+	if (L->nthreads > 1) {
+		/* group_exiting makes the others leave without a status. */
+		L->group_exiting = true;
+		proc_kill_other_threads();
+		while (L->nthreads > 1)
+			sleep_on(L, false);
+		L->group_exiting = false;
+	}
+	if (p == L)
+		return;
+
+	uint32_t flags = irq_save();
+	for (struct proc *q = ptable; q < &ptable[NPROC]; q++)
+		if (q->state != P_UNUSED && q->parent == L)
+			q->parent = p;
+	p->pid = L->pid;
+	p->parent = L->parent;
+	p->leader = p;
+	p->nthreads = 1;
+	p->autoreap = false;
+	p->wait_event = L->wait_event;
+	p->group_exiting = false;
+	L->state = P_UNUSED;	/* a zombie thread, already released */
+	irq_restore(flags);
+}
+
 static int exec_file(const char *path, char *const argv[],
     char *const envp[], int depth)
 {
@@ -329,20 +402,43 @@ static int exec_file(const char *path, char *const argv[],
 		err = -ENOEXEC;
 		goto out;
 	}
-	err = build_stack(&nas, argv, envp, eh.e_entry, &sp);
+	struct aux_info ai = { .entry = eh.e_entry, .phnum = eh.e_phnum };
+	for (unsigned i = 0; i < eh.e_phnum; i++) {
+		if (ph[i].p_type == PT_PHDR)
+			ai.phdr = ph[i].p_vaddr;
+		else if (!ai.phdr && ph[i].p_type == PT_LOAD &&
+		    eh.e_phoff >= ph[i].p_offset &&
+		    eh.e_phoff + phsize <= ph[i].p_offset + ph[i].p_filesz)
+			ai.phdr = ph[i].p_vaddr + (eh.e_phoff - ph[i].p_offset);
+	}
+	err = build_stack(&nas, argv, envp, &ai, &sp);
 	if (err)
 		goto out;
 	exe = absolute_path(path);
 
+	struct addrspace *nasp = kmalloc(sizeof(*nasp));
+	if (!nasp) {
+		err = -ENOMEM;
+		kfree(exe);
+		goto out;
+	}
+
 	/* Point of no return. */
 	struct proc *p = current;
-	struct addrspace old = p->as;
-	p->as = nas;
-	p->as.heap_start = p->as.brk = ALIGN_UP(brk, PAGE_SIZE);
-	p->as.stack_size = MIN(rlimit_cur(p, RLIMIT_STACK), (uint64_t)USTACK_MAX);
+	become_sole_thread();
+	struct addrspace *old = p->as;
+	*nasp = nas;
+	nasp->refs = 1;
+	p->as = nasp;
+	p->as->heap_start = p->as->brk = ALIGN_UP(brk, PAGE_SIZE);
+	p->as->stack_size = MIN(rlimit_cur(p, RLIMIT_STACK),
+	    (uint64_t)USTACK_MAX);
 	nas.pgdir = NULL;
-	as_activate(&p->as);
-	as_destroy(&old);
+	as_activate(p->as);
+	as_put(old);
+	p->tls_base = 0;
+	p->clear_tid = 0;
+	gdt_set_tls(0);
 
 	proc_set_name(p, path);
 	proc_set_exe(p, exe);
@@ -355,6 +451,7 @@ static int exec_file(const char *path, char *const argv[],
 	tf->ebx = tf->edx = tf->ecx = tf->eax = 0;
 	tf->eip = eh.e_entry;
 	tf->esp = sp;
+	tf->gs = SEL(SEG_UDATA, DPL_USER);
 	tf->eflags = EFLAGS_IF | 0x2;
 	err = 0;
 

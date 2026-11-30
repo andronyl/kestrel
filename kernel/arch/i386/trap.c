@@ -129,7 +129,7 @@ static void page_fault(struct trapframe *tf)
 	bool write = tf->err & 2;
 
 	if (va < USER_TOP && current &&
-	    as_fault(&current->as, va, write) == 0)
+	    as_fault(current->as, va, write) == 0)
 		return;
 
 	if (trap_from_user(tf)) {
@@ -148,7 +148,7 @@ static void page_fault(struct trapframe *tf)
 		 * so give it a scratch page to finish with and make the
 		 * process take SIGSEGV when it returns.
 		 */
-		if (as_map_zero(&current->as, va, 1, PTE_U | PTE_W) == 0) {
+		if (as_map_zero(current->as, va, 1, PTE_U | PTE_W) == 0) {
 			signal_force(current, SIGSEGV, SEGV_MAPERR, va);
 			return;
 		}

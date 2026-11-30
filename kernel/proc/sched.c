@@ -40,7 +40,8 @@ static struct proc *pick_next(void)
 static void release_zombie(struct proc *p)
 {
 	proc_set_exe(p, NULL);
-	as_destroy(&p->as);
+	as_put(p->as);
+	p->as = NULL;
 	kfree(p->kstack);
 	p->kstack = NULL;
 	p->need_reap = false;
@@ -61,8 +62,9 @@ void scheduler(void)
 
 		p->state = P_RUNNING;
 		current = p;
-		as_activate(&p->as);
+		as_activate(p->as);
 		tss_set_kernel_stack((uintptr_t)p->kstack + KSTACK_SIZE);
+		gdt_set_tls(p->tls_base);
 		slice_left = TIME_SLICE;
 		need_resched = false;
 		fpu_restore(p);
@@ -160,6 +162,22 @@ void wakeup(const void *chan)
 		    (p->chan == chan || p->chan == &poll_chan))
 			p->state = P_RUNNABLE;
 	irq_restore(flags);
+}
+
+/* Wake at most n sleepers on chan (not pollers); returns how many. */
+int wakeup_n(const void *chan, int n)
+{
+	uint32_t flags = irq_save();
+	int woken = 0;
+
+	for (struct proc *p = ptable; p < &ptable[NPROC] && woken < n; p++) {
+		if (p->state == P_SLEEPING && p->chan == chan) {
+			p->state = P_RUNNABLE;
+			woken++;
+		}
+	}
+	irq_restore(flags);
+	return woken;
 }
 
 /* RLIMIT_CPU: SIGXCPU each second over the soft limit, then SIGKILL. */

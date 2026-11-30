@@ -74,8 +74,14 @@ in page frames.
 
 ## Processes and scheduling
 
-`struct proc` (`kernel/include/proc.h`) sits in a fixed table of 64
-slots. Each process has a 16 KiB kernel stack. A trap from user mode
+`struct proc` (`kernel/include/proc.h`) sits in a fixed table of 256
+slots. Each slot is a thread; a process is a group of threads with the
+same `tgid` (the pid of its first thread, the leader). Threads share a
+reference-counted address space, descriptor table and set of signal
+dispositions. Process attributes that live in each thread (credentials,
+working directory, umask, limits, process group, terminal) are copied
+to the other threads by the system calls that change them. Each thread
+has a 16 KiB kernel stack. A trap from user mode
 always enters at the top of that stack, so the `struct trapframe` built by
 `arch/i386/entry.S` is at a fixed place.
 
@@ -92,6 +98,20 @@ interruptible sleep returns `-ERESTARTSYS` when a signal arrives; see
 signals below. Interrupt handlers do not allocate memory or sleep. They
 only move data into buffers and call `wakeup()`, so disabling interrupts
 is the only locking the kernel needs.
+
+`thread_create` starts a thread on a new stack. A thread's exit zeroes
+and futex-wakes a word the C library names (`clear_tid`), which is how
+`pthread_join` knows the thread has finished with its stack. `exit`
+ends every thread; the last thread out makes the leader a zombie for
+the parent. A signal sent to a process goes to a thread that does not
+block it; fatal, stop and continue actions apply to all the threads.
+`execve` from a multithreaded process first ends the other threads, and
+a non-leader that execs takes over the leader's pid.
+
+Each thread has a thread pointer, the base of a user `%gs` segment that
+the scheduler reloads on every switch (`set_tls`). Futexes sleep on the
+physical address of the user word, so they work between processes
+sharing memory as well as between threads.
 
 A process that exits becomes a zombie at once, but it cannot free the
 stack it is running on. The scheduler frees its kernel stack and address
@@ -233,6 +253,7 @@ negated errno values. The numbers are in `include/abi/syscall.h`.
 | Processes | `exit fork execve waitpid getpid getppid brk times uname sched_yield` |
 | Limits | `getrlimit setrlimit getrusage` |
 | Identity | `getuid geteuid getgid getegid setuid setgid setreuid setregid` |
+| Threads | `thread_create thread_exit set_tls gettid tgkill futex` |
 | Jobs | `setpgid getpgid setsid getsid` |
 | Signals | `kill sigaction sigprocmask sigpending sigsuspend sigreturn pause alarm` |
 | Time | `nanosleep clock_gettime` |

@@ -99,6 +99,7 @@ struct vm_area {
 };
 
 struct addrspace {
+	unsigned	refs;		/* threads using it */
 	pde_t		*pgdir;
 	struct vm_area	*areas;
 	uintptr_t	heap_start;
@@ -115,6 +116,8 @@ void vmm_init(void);
 int as_create(struct addrspace *as);
 void as_destroy(struct addrspace *as);
 int as_clone(struct addrspace *dst, struct addrspace *src);
+struct addrspace *as_alloc(void);
+void as_put(struct addrspace *as);
 void as_activate(struct addrspace *as);
 int as_map_page(struct addrspace *as, uintptr_t va, uintptr_t pa, uint32_t flags);
 int as_map_zero(struct addrspace *as, uintptr_t va, size_t len, uint32_t flags);

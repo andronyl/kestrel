@@ -34,7 +34,8 @@ KLDFLAGS := -T kernel/kernel.ld -nostdlib --no-pie -z max-page-size=4096
 
 UCFLAGS	:= $(COMMON) -mno-sse -mno-mmx -nostdinc -Ilibc/include -Iinclude \
 	   -isystem $(shell $(CC) -print-resource-dir)/include
-ULDFLAGS := -T user/user.ld -nostdlib --no-pie -static -z max-page-size=4096 \
+ULDFLAGS := -nostdlib --no-pie -static -z max-page-size=4096 \
+	    --image-base=0x08048000 --eh-frame-hdr \
 	    --strip-debug
 
 # ----------------------------------------------------------------- kernel
@@ -82,7 +83,7 @@ sysroot: $(B)/libc.a $(CRT0)
 	@mkdir -p $(SYSROOT)/usr/include $(SYSROOT)/usr/lib
 	cp -R libc/include/. $(SYSROOT)/usr/include/
 	cp -R include/abi $(SYSROOT)/usr/include/
-	cp $(B)/libc.a $(CRT0) user/user.ld $(SYSROOT)/usr/lib/
+	cp $(B)/libc.a $(CRT0) $(SYSROOT)/usr/lib/
 	for lib in m pthread rt dl util termcap; do \
 		llvm-ar rcs $(SYSROOT)/usr/lib/lib$$lib.a; done
 
@@ -97,15 +98,15 @@ UPROGS	:= $(addprefix $(B)/root/bin/,$(BINS)) \
 # The shell is large enough to be split across several files.
 SH_OBJS	:= $(patsubst %.c,$(B)/u/%.o,$(wildcard user/sh/*.c))
 
-$(B)/root/bin/sh: $(SH_OBJS) $(CRT0) $(B)/libc.a user/user.ld
+$(B)/root/bin/sh: $(SH_OBJS) $(CRT0) $(B)/libc.a
 	@mkdir -p $(@D)
 	$(LD) $(ULDFLAGS) -o $@ $(CRT0) $(SH_OBJS) $(B)/libc.a
 
-$(B)/root/bin/%: $(B)/u/user/bin/%.o $(CRT0) $(B)/libc.a user/user.ld
+$(B)/root/bin/%: $(B)/u/user/bin/%.o $(CRT0) $(B)/libc.a
 	@mkdir -p $(@D)
 	$(LD) $(ULDFLAGS) -o $@ $(CRT0) $< $(B)/libc.a
 
-$(B)/root/sbin/%: $(B)/u/user/sbin/%.o $(CRT0) $(B)/libc.a user/user.ld
+$(B)/root/sbin/%: $(B)/u/user/sbin/%.o $(CRT0) $(B)/libc.a
 	@mkdir -p $(@D)
 	$(LD) $(ULDFLAGS) -o $@ $(CRT0) $< $(B)/libc.a
 
@@ -115,7 +116,7 @@ $(B)/root/sbin/%: $(B)/u/user/sbin/%.o $(CRT0) $(B)/libc.a user/user.ld
 TPROGS	:= $(patsubst tests/c/%.c,$(B)/root/test/bin/%,$(wildcard tests/c/*.c))
 TSCRIPTS := $(wildcard tests/sh/*)
 
-$(B)/root/test/bin/%: $(B)/u/tests/c/%.o $(CRT0) $(B)/libc.a user/user.ld
+$(B)/root/test/bin/%: $(B)/u/tests/c/%.o $(CRT0) $(B)/libc.a
 	@mkdir -p $(@D)
 	$(LD) $(ULDFLAGS) -o $@ $(CRT0) $< $(B)/libc.a
 

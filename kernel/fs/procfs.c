@@ -67,7 +67,7 @@ static struct file *proc_file(pid_t pid, int fd)
 
 	if (!p || fd < 0 || fd >= OPEN_MAX)
 		return NULL;
-	return p->files[fd];
+	return p->fdt->file[fd];
 }
 
 static struct inode *new_node(enum proc_node k, pid_t pid, int fd)
@@ -196,7 +196,7 @@ static ssize_t proc_readlink(struct inode *ino, char *buf, size_t len)
 	size_t n;
 
 	if (kind(ino) == PN_SELF && current) {
-		snprintf(tmp, sizeof(tmp), "%d", current->pid);
+		snprintf(tmp, sizeof(tmp), "%d", current->tgid);
 	} else if (kind(ino) == PN_EXE) {
 		struct proc *p = proc_find(node_pid(ino));
 		if (!p || !p->exe)
@@ -230,7 +230,7 @@ static char state_char(const struct proc *p)
 static unsigned resident_pages(struct proc *p)
 {
 	unsigned n = 0;
-	pde_t *pd = p->as.pgdir;
+	pde_t *pd = p->as ? p->as->pgdir : NULL;
 
 	if (!pd)
 		return 0;
@@ -282,7 +282,8 @@ static int render(struct inode *ino, char *buf)
 		    p->parent ? p->parent->pid : 0, p->pgid, p->sid,
 		    p->ctty ? p->ctty->name : "?", (unsigned)p->cred.uid,
 		    (unsigned)p->utime, (unsigned)p->stime, resident_pages(p),
-		    (unsigned)p->as.heap_start, (unsigned)p->as.brk);
+		    p->as ? (unsigned)p->as->heap_start : 0,
+		    p->as ? (unsigned)p->as->brk : 0);
 	}
 	default:
 		return -EINVAL;
@@ -401,7 +402,8 @@ static ssize_t proc_readdir(struct file *f, void *out, size_t len)
 			    6, DT_LNK, "self");
 		} else if (pos - 6 < NPROC) {
 			struct proc *p = &ptable[pos - 6];
-			if (p->state == P_UNUSED || p->state == P_EMBRYO)
+			if (p->state == P_UNUSED || p->state == P_EMBRYO ||
+			    p->pid != p->tgid)
 				continue;
 			snprintf(name, sizeof(name), "%d", p->pid);
 			n = emit(buf + used, len - used,

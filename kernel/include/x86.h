@@ -15,7 +15,8 @@
 #define SEG_UCODE	3
 #define SEG_UDATA	4
 #define SEG_TSS		5
-#define NSEGS		6
+#define SEG_UTLS	6	/* user %gs: the thread pointer */
+#define NSEGS		7
 
 #define DPL_USER	3
 #define SEL(seg, rpl)	(((seg) << 3) | (rpl))
@@ -149,5 +150,6 @@ struct tss {
 /* arch/i386/gdt.c */
 void gdt_init(void);
 void tss_set_kernel_stack(uintptr_t esp0);
+void gdt_set_tls(uintptr_t base);
 
 #endif

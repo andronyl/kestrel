@@ -69,7 +69,7 @@ long sys_mmap(uintptr_t addr, size_t len, int prot, int flags, int fd,
 		}
 	}
 
-	err = as_map_area(&current->as, &addr, len, vmflags,
+	err = as_map_area(current->as, &addr, len, vmflags,
 	    (flags & MAP_FIXED) != 0, ino, pgoff, phys);
 	if (anon)
 		iput(anon);	/* the area holds its own reference */
@@ -78,14 +78,14 @@ long sys_mmap(uintptr_t addr, size_t len, int prot, int flags, int fd,
 
 long sys_munmap(uintptr_t addr, size_t len)
 {
-	return as_unmap(&current->as, addr, len);
+	return as_unmap(current->as, addr, len);
 }
 
 long sys_mprotect(uintptr_t addr, size_t len, int prot)
 {
 	if (prot & ~(PROT_READ | PROT_WRITE | PROT_EXEC))
 		return -EINVAL;
-	return as_protect(&current->as, addr, len, prot_flags(prot));
+	return as_protect(current->as, addr, len, prot_flags(prot));
 }
 
 /*
@@ -99,7 +99,7 @@ long sys_msync(uintptr_t addr, size_t len, int flags)
 	    ((flags & MS_ASYNC) && (flags & MS_SYNC)))
 		return -EINVAL;
 	for (uintptr_t va = addr; va < addr + len; va += PAGE_SIZE)
-		if (!as_find_area(&current->as, va))
+		if (!as_find_area(current->as, va))
 			return -ENOMEM;
 	return 0;
 }

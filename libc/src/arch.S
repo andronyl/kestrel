@@ -100,3 +100,27 @@ __syscall6:
 	popl	%ebp
 	ret
 	.size	__syscall6, . - __syscall6
+
+/*
+ * int __thread_spawn(void *stack, struct __pthread *tp, volatile int *exit)
+ * Start a thread.  The new thread comes back from the system call on its
+ * own stack with %eax = 0, and runs __thread_main(); the caller gets the
+ * thread id, or a negated errno.
+ */
+	.globl	__thread_spawn
+	.type	__thread_spawn, @function
+__thread_spawn:
+	pushl	%ebx
+	movl	8(%esp), %ebx
+	movl	12(%esp), %ecx
+	movl	16(%esp), %edx
+	movl	$SYS_thread_create, %eax
+	int	$0x80
+	testl	%eax, %eax
+	jnz	1f
+	xorl	%ebp, %ebp
+	call	__thread_main
+	hlt
+1:	popl	%ebx
+	ret
+	.size	__thread_spawn, . - __thread_spawn

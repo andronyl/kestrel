@@ -170,7 +170,6 @@ ssize_t kernel_read(struct inode *ino, void *buf, size_t n, off_t off);
 int fd_alloc(struct proc *p, struct file *f, int min, int fdflags);
 struct file *fd_get(int fd);
 int fd_close(struct proc *p, int fd);
-void fd_close_all(struct proc *p);
 void fd_close_on_exec(struct proc *p);
 
 /* lock.c */

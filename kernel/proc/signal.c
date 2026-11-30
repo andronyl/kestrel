@@ -6,6 +6,11 @@
  * They are acted on only when the target is about to return to user
  * mode (signal_deliver(), called from trap()).  A blocked interruptible
  * sleep is cut short so that this happens promptly.
+ *
+ * A signal sent to a process goes to one of its threads, preferring one
+ * that does not block it.  Its effect is process-wide: a fatal signal
+ * ends every thread, a stop signal stops them all, SIGCONT resumes them
+ * all.  Faults and tgkill() target one thread.
  */
 #include <proc.h>
 #include <sys.h>
@@ -87,7 +92,7 @@ static enum sig_default default_action(int sig)
 
 bool signal_ignored(struct proc *p, int sig)
 {
-	uint32_t h = p->sig_actions[sig].sa_handler;
+	uint32_t h = p->sighand->action[sig].sa_handler;
 
 	if (sig == SIGKILL || sig == SIGSTOP)
 		return false;
@@ -107,6 +112,7 @@ bool signal_pending(struct proc *p)
 
 static void notify_parent(struct proc *p, enum wait_event ev)
 {
+	p = p->leader;
 	struct proc *parent = p->parent;
 	struct __k_siginfo info = {
 		.si_signo = SIGCHLD, .si_pid = p->pid, .si_uid = p->cred.uid,
@@ -115,7 +121,7 @@ static void notify_parent(struct proc *p, enum wait_event ev)
 	};
 
 	p->wait_event = ev;
-	if (!(parent->sig_actions[SIGCHLD].sa_flags & SA_NOCLDSTOP))
+	if (!(parent->sighand->action[SIGCHLD].sa_flags & SA_NOCLDSTOP))
 		signal_send_info(parent, SIGCHLD, &info);
 	wakeup(parent);
 }
@@ -139,12 +145,67 @@ void signal_force(struct proc *p, int sig, int code, uintptr_t addr)
 	};
 
 	p->sig_blocked &= ~SIGBIT(sig);
-	if (p->sig_actions[sig].sa_handler == __SIG_IGN)
-		p->sig_actions[sig].sa_handler = __SIG_DFL;
-	signal_send_info(p, sig, &info);
+	if (p->sighand->action[sig].sa_handler == __SIG_IGN)
+		p->sighand->action[sig].sa_handler = __SIG_DFL;
+	signal_send_thread(p, sig, &info);
+}
+
+/* The thread of p's process that should take a process-directed signal. */
+static struct proc *pick_thread(struct proc *p, int sig)
+{
+	struct proc *any = NULL;
+
+	if (p->state != P_ZOMBIE && !signal_blocked(p, sig))
+		return p;
+	for_each_thread(t, p) {
+		if (!signal_blocked(t, sig))
+			return t;
+		if (!any)
+			any = t;
+	}
+	return p->state != P_ZOMBIE ? p : any;
 }
 
 int signal_send_info(struct proc *p, int sig, const struct __k_siginfo *info)
+{
+	if (sig < 0 || sig >= _NSIG)
+		return -EINVAL;
+	if (sig == 0 || p->state == P_UNUSED)
+		return 0;
+
+	uint32_t flags = irq_save();
+	bool resumed = false;
+
+	/* Takes effect at generation, even if blocked or ignored. */
+	if (sig == SIGCONT || sig == SIGKILL) {
+		for_each_thread(t, p) {
+			t->sig_pending &= ~STOP_SIGNALS;
+			if (t->state == P_STOPPED) {
+				t->state = P_RUNNABLE;
+				resumed = true;
+			}
+		}
+		if (resumed && sig == SIGCONT)
+			notify_parent(p, WEV_CONTINUED);
+	} else if (SIGBIT(sig) & STOP_SIGNALS) {
+		for_each_thread(t, p)
+			t->sig_pending &= ~SIGBIT(SIGCONT);
+	}
+
+	if (sig == SIGKILL) {
+		for_each_thread(t, p)
+			signal_send_thread(t, sig, info);
+	} else {
+		struct proc *t = pick_thread(p, sig);
+		if (t)
+			signal_send_thread(t, sig, info);
+	}
+	irq_restore(flags);
+	return 0;
+}
+
+/* Make one thread's signal pending. */
+int signal_send_thread(struct proc *p, int sig, const struct __k_siginfo *info)
 {
 	if (sig < 0 || sig >= _NSIG)
 		return -EINVAL;
@@ -153,17 +214,8 @@ int signal_send_info(struct proc *p, int sig, const struct __k_siginfo *info)
 
 	uint32_t flags = irq_save();
 
-	if (sig == SIGCONT || sig == SIGKILL) {
-		/* Takes effect at generation, even if blocked or ignored. */
-		p->sig_pending &= ~STOP_SIGNALS;
-		if (p->state == P_STOPPED) {
-			p->state = P_RUNNABLE;
-			if (sig == SIGCONT)
-				notify_parent(p, WEV_CONTINUED);
-		}
-	} else if (SIGBIT(sig) & STOP_SIGNALS) {
-		p->sig_pending &= ~SIGBIT(SIGCONT);
-	}
+	if (sig == SIGKILL && p->state == P_STOPPED)
+		p->state = P_RUNNABLE;
 
 	if (!signal_ignored(p, sig)) {
 		/* Standard signals do not queue: the first one's details stay. */
@@ -187,7 +239,7 @@ int signal_send_pgrp(pid_t pgid, int sig)
 
 	for (struct proc *p = ptable; p < &ptable[NPROC]; p++) {
 		if (p->state == P_UNUSED || p->state == P_ZOMBIE ||
-		    p->pgid != pgid)
+		    p->pgid != pgid || p->pid != p->tgid)
 			continue;
 		signal_send(p, sig);
 		found = 1;
@@ -210,7 +262,7 @@ void signal_check_alarms(void)
 void signal_exec_reset(struct proc *p)
 {
 	for (int sig = 1; sig < _NSIG; sig++) {
-		struct __k_sigaction *sa = &p->sig_actions[sig];
+		struct __k_sigaction *sa = &p->sighand->action[sig];
 		if (sa->sa_handler != __SIG_IGN) {
 			memset(sa, 0, sizeof(*sa));
 		} else {
@@ -221,14 +273,27 @@ void signal_exec_reset(struct proc *p)
 	}
 }
 
+/* Stop the process: this thread now, the others when they next return. */
 static void stop_self(int sig)
 {
 	struct proc *p = current;
 	uint32_t flags = irq_save();
+	bool first = true;
 
+	for_each_thread(t, p) {
+		if (t == p)
+			continue;
+		if (t->state == P_STOPPED)
+			first = false;
+		else
+			signal_send_thread(t, SIGSTOP, &p->sig_info[sig]);
+	}
 	p->state = P_STOPPED;
 	p->stop_sig = sig;
-	notify_parent(p, WEV_STOPPED);
+	if (first) {
+		p->leader->stop_sig = sig;
+		notify_parent(p, WEV_STOPPED);
+	}
 	sched();
 	irq_restore(flags);
 }
@@ -296,7 +361,7 @@ void signal_deliver(struct trapframe *tf)
 		p->sig_pending &= ~SIGBIT(sig);
 		irq_restore(flags);
 
-		struct __k_sigaction *sa = &p->sig_actions[sig];
+		struct __k_sigaction *sa = &p->sighand->action[sig];
 
 		if (sa->sa_handler == __SIG_IGN && sig != SIGKILL)
 			continue;

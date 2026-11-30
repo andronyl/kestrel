@@ -10,8 +10,8 @@
 #include <abi/signal.h>
 #include <abi/time.h>
 
-#define NPROC		64
-#define OPEN_MAX	64
+#define NPROC		256	/* threads, not just processes */
+#define OPEN_MAX	256
 #define KSTACK_SIZE	16384
 #define PROC_NAME_MAX	16
 #define FPU_STATE_SIZE	108
@@ -51,16 +51,38 @@ struct cred {
 	gid_t	gid, egid, sgid;
 };
 
+/* Descriptor table, shared by the threads of a process. */
+struct fdtable {
+	unsigned	refs;
+	struct file	*file[OPEN_MAX];
+	uint8_t		flags[OPEN_MAX];
+};
+
+/* Signal dispositions, shared by the threads of a process. */
+struct sighand {
+	unsigned	refs;
+	struct __k_sigaction action[_NSIG];
+};
+
+/*
+ * A thread.  The threads of a process share an address space, descriptor
+ * table and signal dispositions, and the process's identity (tgid, the
+ * leader's pid).  Process attributes kept here (credentials, working
+ * directory, limits, process group, terminal) are copies that the
+ * system calls changing them update in every thread (proc_sync_group).
+ */
 struct proc {
 	enum proc_state	state;
-	pid_t		pid;
+	pid_t		pid;		/* thread id */
+	pid_t		tgid;		/* process id: the leader's pid */
+	struct proc	*leader;
 	pid_t		pgid;
 	pid_t		sid;
 	struct proc	*parent;
 	char		name[PROC_NAME_MAX];
 	char		*exe;		/* absolute path of the program, or NULL */
 
-	struct addrspace as;
+	struct addrspace *as;
 	void		*kstack;
 	struct trapframe *tf;
 	struct context	*context;
@@ -73,14 +95,19 @@ struct proc {
 	bool		interruptible;
 	uint64_t	wake_tick;	/* timed sleeps; 0 if none */
 
+	/* Threads.  nthreads and group_exiting are kept in the leader. */
+	unsigned	nthreads;	/* live threads in the process */
+	bool		group_exiting;
+	uintptr_t	tls_base;	/* %gs base: the thread pointer */
+	uintptr_t	clear_tid;	/* zeroed and woken at thread exit */
+
 	/* Exit and job control reporting */
 	int		exit_status;
 	enum wait_event	wait_event;
 	int		stop_sig;
 
 	/* Files */
-	struct file	*files[OPEN_MAX];
-	uint8_t		fd_flags[OPEN_MAX];
+	struct fdtable	*fdt;
 	struct inode	*cwd;
 	/* During an *at() call: where relative paths start, for the first
 	 * and (renameat, linkat) second path. */
@@ -94,7 +121,7 @@ struct proc {
 	sigset_t	sig_blocked;
 	sigset_t	sig_saved_mask;	/* restored after sigsuspend() */
 	bool		sig_restore_mask;
-	struct __k_sigaction sig_actions[_NSIG];
+	struct sighand	*sighand;
 	struct __k_siginfo sig_info[_NSIG];	/* for each pending signal */
 	uint64_t	alarm_tick;
 
@@ -118,7 +145,21 @@ void proc_set_exe(struct proc *p, char *exe);
 void proc_spawn_init(const char *path);
 void proc_dump(void);
 __noreturn void proc_exit(int status);
+__noreturn void thread_exit(void);
 pid_t proc_fork(void);
+pid_t thread_create(uintptr_t stack, uintptr_t tls, uintptr_t clear_tid);
+void proc_sync_group(struct proc *p);
+void proc_kill_other_threads(void);
+#define for_each_thread(t, p) \
+	for (struct proc *t = ptable; t < &ptable[NPROC]; t++) \
+		if (t->state != P_UNUSED && t->state != P_EMBRYO && \
+		    t->tgid == (p)->tgid && t->state != P_ZOMBIE)
+
+/* fs/file.c: descriptor tables */
+struct fdtable *fdt_alloc(void);
+struct fdtable *fdt_copy(struct fdtable *src);
+void fdt_put(struct fdtable *t, pid_t owner);
+
 pid_t proc_wait(pid_t pid, int *status, int options, struct __k_tms *usage);
 
 /* Scheduling */
@@ -131,12 +172,15 @@ int sleep_until(uint64_t tick);
 void wakeup(const void *chan);
 extern const char poll_chan;	/* poll() sleeps here; every wakeup reaches it */
 void sched_tick(struct trapframe *tf);
+int wakeup_n(const void *chan, int n);
+int futex_wake_addr(uintptr_t uaddr, int n);
 extern volatile bool need_resched;
 
 /* Signals (proc/signal.c) */
 #define SIGBIT(sig)	(1u << ((sig) - 1))
 int signal_send(struct proc *p, int sig);
 int signal_send_info(struct proc *p, int sig, const struct __k_siginfo *info);
+int signal_send_thread(struct proc *p, int sig, const struct __k_siginfo *info);
 void signal_force(struct proc *p, int sig, int code, uintptr_t addr);
 int signal_send_pgrp(pid_t pgid, int sig);
 bool signal_pending(struct proc *p);

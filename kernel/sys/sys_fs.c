@@ -150,10 +150,10 @@ long sys_dup2(int oldfd, int newfd)
 		return -EBADF;
 	if (oldfd == newfd)
 		return newfd;
-	if (current->files[newfd])
+	if (current->fdt->file[newfd])
 		fd_close(current, newfd);
-	current->files[newfd] = file_get(f);
-	current->fd_flags[newfd] = 0;
+	current->fdt->file[newfd] = file_get(f);
+	current->fdt->flags[newfd] = 0;
 	return newfd;
 }
 
@@ -204,9 +204,9 @@ long sys_fcntl(int fd, int cmd, uintptr_t arg)
 			file_put(f);
 		return ret;
 	case F_GETFD:
-		return current->fd_flags[fd];
+		return current->fdt->flags[fd];
 	case F_SETFD:
-		current->fd_flags[fd] = arg & FD_CLOEXEC;
+		current->fdt->flags[fd] = arg & FD_CLOEXEC;
 		return 0;
 	case F_GETFL:
 		return f->flags;

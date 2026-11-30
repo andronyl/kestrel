@@ -18,7 +18,7 @@ long sys_kill(pid_t pid, int sig)
 {
 	bool found = false, permitted = false;
 	struct __k_siginfo info = {
-		.si_signo = sig, .si_code = SI_USER, .si_pid = current->pid,
+		.si_signo = sig, .si_code = SI_USER, .si_pid = current->tgid,
 		.si_uid = current->cred.uid,
 	};
 
@@ -35,13 +35,15 @@ long sys_kill(pid_t pid, int sig)
 	}
 
 	for (struct proc *p = ptable; p < &ptable[NPROC]; p++) {
-		if (p->state == P_UNUSED || p->state == P_ZOMBIE)
+		/* One signal per process: the group picks the thread. */
+		if (p->state == P_UNUSED || p->state == P_ZOMBIE ||
+		    p->pid != p->tgid)
 			continue;
 		if (pid == 0 && p->pgid != current->pgid)
 			continue;
 		if (pid < -1 && p->pgid != -pid)
 			continue;
-		if (pid == -1 && (p->pid == 1 || p == current))
+		if (pid == -1 && (p->pid == 1 || p->tgid == current->tgid))
 			continue;
 		found = true;
 		if (may_signal(p)) {
@@ -61,7 +63,7 @@ long sys_sigaction(int sig, const struct __k_sigaction *uact,
 
 	if (sig <= 0 || sig >= _NSIG)
 		return -EINVAL;
-	cur = &current->sig_actions[sig];
+	cur = &current->sighand->action[sig];
 	if (uoact && copy_to_user(uoact, cur, sizeof(*cur)))
 		return -EFAULT;
 	if (!uact)

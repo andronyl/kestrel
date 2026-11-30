@@ -148,9 +148,9 @@ int fd_alloc(struct proc *p, struct file *f, int min, int fdflags)
 	int limit = MIN(rlimit_cur(p, RLIMIT_NOFILE), (uint64_t)OPEN_MAX);
 
 	for (int fd = min; fd < limit; fd++) {
-		if (!p->files[fd]) {
-			p->files[fd] = f;
-			p->fd_flags[fd] = fdflags;
+		if (!p->fdt->file[fd]) {
+			p->fdt->file[fd] = f;
+			p->fdt->flags[fd] = fdflags;
 			return fd;
 		}
 	}
@@ -161,34 +161,68 @@ struct file *fd_get(int fd)
 {
 	if (fd < 0 || fd >= OPEN_MAX)
 		return NULL;
-	return current->files[fd];
+	return current->fdt->file[fd];
 }
 
 int fd_close(struct proc *p, int fd)
 {
 	struct file *f;
 
-	if (fd < 0 || fd >= OPEN_MAX || !(f = p->files[fd]))
+	if (fd < 0 || fd >= OPEN_MAX || !(f = p->fdt->file[fd]))
 		return -EBADF;
-	p->files[fd] = NULL;
-	p->fd_flags[fd] = 0;
+	p->fdt->file[fd] = NULL;
+	p->fdt->flags[fd] = 0;
 	/* Closing any descriptor for a file drops the process's locks on it. */
 	if (f->inode->locks)
-		lock_release(f->inode, p->pid);
+		lock_release(f->inode, p->tgid);
 	file_put(f);
 	return 0;
 }
 
-void fd_close_all(struct proc *p)
+struct fdtable *fdt_alloc(void)
 {
-	for (int fd = 0; fd < OPEN_MAX; fd++)
-		if (p->files[fd])
-			fd_close(p, fd);
+	struct fdtable *t = kzalloc(sizeof(*t));
+
+	if (t)
+		t->refs = 1;
+	return t;
+}
+
+/* fork(): a copy sharing the open files. */
+struct fdtable *fdt_copy(struct fdtable *src)
+{
+	struct fdtable *t = fdt_alloc();
+
+	if (!t)
+		return NULL;
+	for (int fd = 0; fd < OPEN_MAX; fd++) {
+		if (src->file[fd])
+			t->file[fd] = file_get(src->file[fd]);
+		t->flags[fd] = src->flags[fd];
+	}
+	return t;
+}
+
+/* Drop a reference; the last one closes everything, releasing owner's locks. */
+void fdt_put(struct fdtable *t, pid_t owner)
+{
+	if (!t || --t->refs)
+		return;
+	for (int fd = 0; fd < OPEN_MAX; fd++) {
+		struct file *f = t->file[fd];
+		if (!f)
+			continue;
+		t->file[fd] = NULL;
+		if (f->inode->locks)
+			lock_release(f->inode, owner);
+		file_put(f);
+	}
+	kfree(t);
 }
 
 void fd_close_on_exec(struct proc *p)
 {
 	for (int fd = 0; fd < OPEN_MAX; fd++)
-		if (p->files[fd] && (p->fd_flags[fd] & FD_CLOEXEC))
+		if (p->fdt->file[fd] && (p->fdt->flags[fd] & FD_CLOEXEC))
 			fd_close(p, fd);
 }

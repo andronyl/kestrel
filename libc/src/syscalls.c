@@ -19,7 +19,6 @@
 
 #include "internal.h"
 
-int errno;
 
 ssize_t read(int fd, void *buf, size_t n) { return __SC3(read, fd, buf, n); }
 ssize_t write(int fd, const void *buf, size_t n)
@@ -111,7 +110,6 @@ void sync(void)
 {
 }
 
-pid_t fork(void) { return __SC0(fork); }
 int execve(const char *path, char *const argv[], char *const envp[])
 {
 	return __SC3(execve, path, argv, envp);
@@ -325,7 +323,14 @@ int killpg(pid_t pgrp, int sig)
 	return kill(-pgrp, sig);
 }
 
-int raise(int sig) { return kill(getpid(), sig); }
+/* POSIX: raise() signals the calling thread. */
+int raise(int sig)
+{
+	return __syscall_ret(__syscall3(SYS_tgkill, getpid(),
+	    __syscall0(SYS_gettid), sig));
+}
+
+pid_t gettid(void) { return __syscall0(SYS_gettid); }
 
 unsigned alarm(unsigned seconds) { return __syscall1(SYS_alarm, seconds); }
 int pause(void) { return __SC0(pause); }

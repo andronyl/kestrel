@@ -28,7 +28,7 @@ long sys_setrlimit(int resource, const struct __k_rlimit *ulim)
 
 	current->rlim[resource] = lim;
 	if (resource == RLIMIT_STACK)
-		current->as.stack_size = MIN(lim.rlim_cur, (uint64_t)USTACK_MAX);
+		current->as->stack_size = MIN(lim.rlim_cur, (uint64_t)USTACK_MAX);
 	return 0;
 }
 

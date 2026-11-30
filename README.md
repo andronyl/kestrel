@@ -86,17 +86,21 @@ The kernel is a Multiboot ELF, so other Multiboot loaders work too. Pass
 - Drivers for VGA text mode with ANSI escapes, the PS/2 keyboard and
   mouse, the 16550 UART, the 8254 timer, the CMOS clock, and a frame
   buffer (`/dev/fb0`) on the Bochs/VirtualBox graphics adapter
+- Threads: POSIX threads on kernel threads, with thread-local storage
+  (`__thread`) and futex-based mutexes, condition variables, read-write
+  locks, barriers and semaphores
 - Unix domain sockets, with descriptor passing and peer credentials
 - Pseudo-terminals (`/dev/ptmx`, `/dev/pts`) and POSIX shared memory
 - `mmap`, `munmap` and `mprotect`: anonymous and file mappings, shared
   or private, and device memory
-- 108 system calls; [docs/design.md](docs/design.md) lists them
+- 114 system calls; [docs/design.md](docs/design.md) lists them
 
 **C library** (`libc/`): stdio, a `printf`/`scanf` family including
 floating point, `malloc`, strings, `stdlib`, wrappers for every system
 call, signals, `setjmp`/`sigsetjmp`, dirent, termios, time and
 `strftime`, `getopt`, passwd/group lookup, `fnmatch`, POSIX regular
-expressions (`regcomp`/`regexec`, basic and extended), `posix_spawn`, a
+expressions (`regcomp`/`regexec`, basic and extended), POSIX threads,
+`posix_spawn`, a
 libm on the x87 FPU, termcap, the C and C.UTF-8 locales with wide
 characters, and address conversion (`inet_pton`/`inet_ntop`).
 
@@ -133,13 +137,12 @@ conformance means the whole of POSIX.1: well over a thousand interfaces,
 plus some 160 utilities. What exists is implemented to the standard, and
 the test suite checks behaviour against it, but a lot does not exist yet:
 
-- **No threads.** There is no `pthread_*`, so each process is single
-  threaded.
 - **No networking.** Unix domain sockets work (stream, datagram, passing
   descriptors), but there is no network stack, so `AF_INET` sockets fail.
 - **No persistent storage.** There are no disk drivers. Everything lives in
   RAM and is rebuilt from the initrd at each boot.
-- **No `aio`, message queues or semaphores.**
+- **No `aio` or message queues.** Thread cancellation is acted on only at
+  `pthread_testcancel()`: system calls are not cancellation points.
 - **One CPU. Two locales**, POSIX and C.UTF-8.
 - **Static linking only.**
 - **Missing utilities**, including `vi`, `make`, `od`, `tar`, `more` and

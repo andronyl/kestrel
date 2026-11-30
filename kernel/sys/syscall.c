@@ -36,7 +36,20 @@ static const syscall_fn syscall_table[NR_SYSCALLS] = {
 	S(pread), S(pwrite), S(socket), S(socketpair), S(bind), S(listen),
 	S(accept4), S(connect), S(getsockname), S(getpeername), S(sendmsg),
 	S(recvmsg), S(shutdown), S(setsockopt), S(getsockopt), S(readv),
-	S(writev),
+	S(writev), S(thread_create), S(thread_exit), S(set_tls), S(gettid),
+	S(tgkill), S(futex),
+};
+
+/*
+ * Calls that change a process attribute kept in each thread (working
+ * directory, umask, credentials, limits, controlling terminal).  In a
+ * multithreaded process the change is copied to the other threads.
+ */
+static const bool changes_process[NR_SYSCALLS] = {
+	[SYS_chdir] = true, [SYS_fchdir] = true, [SYS_umask] = true,
+	[SYS_setuid] = true, [SYS_setgid] = true, [SYS_setreuid] = true,
+	[SYS_setregid] = true, [SYS_setrlimit] = true, [SYS_setsid] = true,
+	[SYS_ioctl] = true, [SYS_open] = true, [SYS_openat] = true,
 };
 
 void syscall_dispatch(struct trapframe *tf)
@@ -50,5 +63,8 @@ void syscall_dispatch(struct trapframe *tf)
 		    tf->edi, tf->ebp);
 	else
 		ret = -ENOSYS;
+	if (nr < NR_SYSCALLS && changes_process[nr] &&
+	    current->leader->nthreads > 1)
+		proc_sync_group(current);
 	tf->eax = ret;
 }

@@ -25,11 +25,11 @@ int uaccess_ok(const void *uptr, size_t len, bool write)
 
 	for (uintptr_t va = ALIGN_DOWN(start, PAGE_SIZE); va < end;
 	    va += PAGE_SIZE) {
-		pte_t *pte = as_walk(&current->as, va, false);
+		pte_t *pte = as_walk(current->as, va, false);
 		if (pte && (*pte & PTE_P) && (*pte & PTE_U) &&
 		    (!write || (*pte & PTE_W)))
 			continue;
-		if (as_fault(&current->as, va, write) != 0)
+		if (as_fault(current->as, va, write) != 0)
 			return -EFAULT;
 	}
 	return 0;

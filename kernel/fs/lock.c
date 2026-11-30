@@ -112,7 +112,7 @@ static int carve(struct inode *ino, pid_t pid, off_t start, off_t end)
 int lock_fcntl(struct file *f, int cmd, struct __k_flock *fl)
 {
 	struct inode *ino = f->inode;
-	pid_t pid = current->pid;
+	pid_t pid = current->tgid;
 	off_t start, end;
 	int err;
 

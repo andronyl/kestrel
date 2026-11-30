@@ -132,6 +132,16 @@ long sys_getsockopt(int fd, int level, int name, void *val, unsigned *len);
 long sys_readv(int fd, const struct __k_iovec *iov, int n);
 long sys_writev(int fd, const struct __k_iovec *iov, int n);
 
+/* sys_thread.c */
+struct __k_timespec;
+long sys_futex(uintptr_t uaddr, int op, uint32_t val,
+    const struct __k_timespec *timeout);
+long sys_thread_create(uintptr_t stack, uintptr_t tls, uintptr_t clear_tid);
+long sys_thread_exit(void);
+long sys_set_tls(uintptr_t base);
+long sys_gettid(void);
+long sys_tgkill(pid_t tgid, pid_t tid, int sig);
+
 /* sys_mm.c */
 long sys_mmap(uintptr_t addr, size_t len, int prot, int flags, int fd,
     uint32_t pgoff);

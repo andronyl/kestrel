@@ -52,6 +52,8 @@ void gdt_init(void)
 	set_seg(SEG_UDATA, 0, 0xfffff,
 	    ACC_PRESENT | ACC_DPL(3) | ACC_SEG | ACC_DATA, FLG_4K | FLG_32BIT);
 
+	gdt_set_tls(0);
+
 	tss.ss0 = SEL(SEG_KDATA, 0);
 	/* An I/O map base beyond the limit denies all port access to ring 3. */
 	tss.iomap_base = sizeof(tss);
@@ -72,6 +74,13 @@ void gdt_init(void)
 		: : "m"(gdtr), "i"(SEL(SEG_KCODE, 0)), "r"(SEL(SEG_KDATA, 0))
 		: "memory");
 	__asm__ volatile("ltr %w0" : : "r"(SEL(SEG_TSS, 0)));
+}
+
+/* Point the user TLS segment at the running thread's thread pointer. */
+void gdt_set_tls(uintptr_t base)
+{
+	set_seg(SEG_UTLS, base, 0xfffff,
+	    ACC_PRESENT | ACC_DPL(3) | ACC_SEG | ACC_DATA, FLG_4K | FLG_32BIT);
 }
 
 void tss_set_kernel_stack(uintptr_t esp0)

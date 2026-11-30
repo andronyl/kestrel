@@ -54,6 +54,7 @@
 
 /* si_code values */
 #define SI_USER		0	/* kill() */
+#define SI_TKILL	(-6)	/* tgkill() */
 #define SI_KERNEL	0x80
 #define SI_QUEUE	(-1)
 #define SI_TIMER	(-2)

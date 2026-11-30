@@ -7,13 +7,15 @@
  * Free blocks sit on one doubly-linked list searched first-fit.  When the
  * free block at the top of the heap is large enough, the heap shrinks.
  *
- * Payloads are 16-byte aligned.
+ * Payloads are 16-byte aligned.  One lock serialises all threads.
  */
 #include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+#include "pthread_impl.h"
 
 #define ALIGN		16
 #define HDR		16	/* header size; keeps payloads aligned */
@@ -158,7 +160,9 @@ static void *take(struct block *b, size_t need)
 	return (char *)b + HDR;
 }
 
-void *malloc(size_t n)
+volatile int __malloc_lock;
+
+static void *malloc_locked(size_t n)
 {
 	size_t need = request(n);
 	struct block *b;
@@ -198,7 +202,7 @@ static void trim(struct block *b)
 	set_epilogue(0);
 }
 
-void free(void *p)
+static void free_locked(void *p)
 {
 	if (!p)
 		return;
@@ -207,6 +211,83 @@ void free(void *p)
 	b = coalesce(b);
 	list_add(b);
 	trim(b);
+}
+
+/* Alignments beyond 16: carve a free block off the front. */
+static void *memalign_locked(size_t align, size_t n)
+{
+	if (align <= ALIGN)
+		return malloc_locked(n);
+	size_t need = request(n);
+	if (!need || need > SIZE_MAX - align - 2 * MIN_BLOCK)
+		return NULL;
+	char *p = malloc_locked(need + align + MIN_BLOCK);
+	if (!p)
+		return NULL;
+
+	struct block *b = (struct block *)(p - HDR);
+	uintptr_t q = ((uintptr_t)p + MIN_BLOCK + align - 1) & ~(align - 1);
+	struct block *nb = (struct block *)(q - HDR);
+	size_t lead = (char *)nb - (char *)b;
+	size_t total = bsize(b);
+
+	b->size_flags = lead | (b->size_flags & PREV_USED);
+	nb->size_flags = (total - lead) | USED;
+	set_footer(b);
+	list_add(coalesce(b));
+	return (void *)q;
+}
+
+void *malloc(size_t n)
+{
+	__lock(&__malloc_lock);
+	void *p = malloc_locked(n);
+	__unlock(&__malloc_lock);
+	return p;
+}
+
+void free(void *p)
+{
+	if (!p)
+		return;
+	__lock(&__malloc_lock);
+	free_locked(p);
+	__unlock(&__malloc_lock);
+}
+
+int posix_memalign(void **out, size_t align, size_t n)
+{
+	if (align < sizeof(void *) || (align & (align - 1)))
+		return EINVAL;
+	__lock(&__malloc_lock);
+	void *p = memalign_locked(align, n);
+	__unlock(&__malloc_lock);
+	if (!p)
+		return ENOMEM;
+	*out = p;
+	return 0;
+}
+
+void *aligned_alloc(size_t align, size_t n)
+{
+	void *p;
+	int err = posix_memalign(&p, align, n);
+
+	if (err) {
+		errno = err;
+		return NULL;
+	}
+	return p;
+}
+
+void *memalign(size_t align, size_t n)
+{
+	return aligned_alloc(align, n);
+}
+
+size_t malloc_usable_size(void *p)
+{
+	return p ? bsize((struct block *)((char *)p - HDR)) - HDR : 0;
 }
 
 void *calloc(size_t n, size_t size)
@@ -221,12 +302,12 @@ void *calloc(size_t n, size_t size)
 	return p;
 }
 
-void *realloc(void *p, size_t n)
+static void *realloc_locked(void *p, size_t n)
 {
 	if (!p)
-		return malloc(n);
+		return malloc_locked(n);
 	if (n == 0) {
-		free(p);
+		free_locked(p);
 		return NULL;
 	}
 
@@ -258,11 +339,19 @@ void *realloc(void *p, size_t n)
 		return p;
 	}
 
-	void *q = malloc(n);
+	void *q = malloc_locked(n);
 	if (!q)
 		return NULL;
 	memcpy(q, p, have - HDR);
-	free(p);
+	free_locked(p);
+	return q;
+}
+
+void *realloc(void *p, size_t n)
+{
+	__lock(&__malloc_lock);
+	void *q = realloc_locked(p, n);
+	__unlock(&__malloc_lock);
 	return q;
 }
 

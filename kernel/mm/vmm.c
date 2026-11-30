@@ -590,3 +590,26 @@ int as_protect(struct addrspace *as, uintptr_t start, size_t len,
 	}
 	return 0;
 }
+
+/* Address spaces shared by threads are reference counted. */
+struct addrspace *as_alloc(void)
+{
+	struct addrspace *as = kzalloc(sizeof(*as));
+
+	if (!as)
+		return NULL;
+	if (as_create(as)) {
+		kfree(as);
+		return NULL;
+	}
+	as->refs = 1;
+	return as;
+}
+
+void as_put(struct addrspace *as)
+{
+	if (!as || --as->refs)
+		return;
+	as_destroy(as);
+	kfree(as);
+}

@@ -4,6 +4,8 @@
 
 #include <abi/errno.h>
 
-extern int errno;
+/* Each thread has its own errno, in its thread control block. */
+int *__errno_location(void) __attribute__((const));
+#define errno (*__errno_location())
 
 #endif

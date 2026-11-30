@@ -42,5 +42,5 @@ if [ $link = no ]; then
 	eval exec clang $cflags "$filtered"
 fi
 eval exec clang $cflags -fuse-ld=lld -nostdlib -static \
-	-Wl,-T,"$sysroot/usr/lib/user.ld" -Wl,-z,max-page-size=4096 \
+	-Wl,-z,max-page-size=4096 -Wl,--image-base=0x08048000 -Wl,--eh-frame-hdr \
 	"$sysroot/usr/lib/crt0.o" "$filtered" -L"$sysroot/usr/lib" -lc

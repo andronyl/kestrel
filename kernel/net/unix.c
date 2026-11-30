@@ -112,7 +112,7 @@ static void sock_put(struct unix_sock *s)
 
 static void current_cred(struct __k_ucred *c)
 {
-	c->pid = current->pid;
+	c->pid = current->tgid;
 	c->uid = current->cred.euid;
 	c->gid = current->cred.egid;
 }

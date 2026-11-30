@@ -53,10 +53,9 @@ static ssize_t full_write(struct file *f, const void *buf, size_t n,
  */
 static uint64_t rng_state = 0x9e3779b97f4a7c15ull;
 
-static ssize_t random_read(struct file *f, void *buf, size_t n, off_t *off)
+void random_bytes(void *buf, size_t n)
 {
 	uint32_t lo, hi;
-	(void)f, (void)off;
 
 	__asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
 	rng_state ^= ((uint64_t)hi << 32 | lo) + ticks;
@@ -66,6 +65,12 @@ static ssize_t random_read(struct file *f, void *buf, size_t n, off_t *off)
 		rng_state ^= rng_state >> 27;
 		((uint8_t *)buf)[i] = (rng_state * 0x2545f4914f6cdd1dull) >> 56;
 	}
+}
+
+static ssize_t random_read(struct file *f, void *buf, size_t n, off_t *off)
+{
+	(void)f, (void)off;
+	random_bytes(buf, n);
 	return n;
 }
 
