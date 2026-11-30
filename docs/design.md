@@ -137,7 +137,7 @@ crosses mount points in both directions via `inode->mounted` and
 | File system | Purpose |
 |---|---|
 | tmpfs (`fs/tmpfs.c`) | The root. Files are heap buffers; directories are linked lists. |
-| devfs (`fs/devfs.c`) | `/dev`: `null`, `zero`, `full`, `random`, `urandom`, `tty`, `console`, `fb0`, `kbd`, `mouse`, and `fd` (a link to `/proc/self/fd`). |
+| devfs (`fs/devfs.c`) | `/dev`: `null`, `zero`, `full`, `random`, `urandom`, `tty`, `console`, `ptmx`, `fb0`, `kbd`, `mouse`, `fd` (a link to `/proc/self/fd`), `pts/`, and `shm/` (a tmpfs, for `shm_open`). |
 | procfs (`fs/procfs.c`) | `/proc`: `uptime`, `meminfo`, `mounts`, `self`, and per process `stat`, `exe` and `fd/`. |
 
 Opening `/proc/<pid>/fd/<n>` does not open the file again: the inode's
@@ -167,6 +167,14 @@ process group.
 
 The console is one terminal with two drivers. Output goes to both the VGA
 screen and COM1; input comes from both the keyboard and COM1.
+
+Pseudo-terminals (`dev/pty.c`) are the same line discipline with a
+different driver: the slave's output goes into a buffer that the master
+reads, and the master's writes are fed to `tty_input()`. Opening
+`/dev/ptmx` creates a pair; the slave appears in `/dev/pts` once
+`unlockpt()` has been called. Writers block when the other side's buffer
+is full (`write_room`), so a fast program on a slow terminal emulator
+waits instead of losing output. Closing the master hangs up the slave.
 
 Job control follows XCU 2.11. The first terminal a session leader opens
 (without `O_NOCTTY`) becomes its controlling terminal. A background

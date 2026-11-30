@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 #include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
@@ -89,13 +92,37 @@ int isatty(int fd)
 	return tcgetattr(fd, &t) == 0;
 }
 
+/*
+ * The name of the terminal on fd, worked out from its device number:
+ * major 136 is a pty slave in /dev/pts, anything else the console.
+ */
+int ttyname_r(int fd, char *buf, size_t size)
+{
+	struct stat st;
+	char name[32];
+
+	if (!isatty(fd))
+		return errno == EBADF ? EBADF : ENOTTY;
+	if (fstat(fd, &st) < 0)
+		return errno;
+	if ((st.st_rdev >> 8) == 136)
+		snprintf(name, sizeof(name), "/dev/pts/%u",
+		    (unsigned)(st.st_rdev & 0xff));
+	else
+		strcpy(name, "/dev/console");
+	if (strlen(name) >= size)
+		return ERANGE;
+	strcpy(buf, name);
+	return 0;
+}
+
 char *ttyname(int fd)
 {
-	static char name[] = "/dev/console";
+	static char name[32];
+	int err = ttyname_r(fd, name, sizeof(name));
 
-	if (!isatty(fd)) {
-		if (errno == EINVAL)
-			errno = ENOTTY;
+	if (err) {
+		errno = err;
 		return NULL;
 	}
 	return name;

@@ -73,4 +73,11 @@ int mkstemp(char *tmpl);
 char *mktemp(char *tmpl);
 char *mkdtemp(char *tmpl);
 
+/* Pseudo-terminals */
+int posix_openpt(int flags);
+int grantpt(int fd);
+int unlockpt(int fd);
+char *ptsname(int fd);
+int ptsname_r(int fd, char *buf, size_t size);
+
 #endif

@@ -154,6 +154,7 @@ static struct chrdev devices[] = {
 	{ "urandom", MKDEV(1, 9), 0444, &random_fops,  NULL },
 	{ "tty",     MKDEV(5, 0), 0666, &devtty_fops,  NULL },
 	{ "console", MKDEV(5, 1), 0620, &console_fops, NULL },
+	{ "ptmx",    MKDEV(5, 2), 0666, &ptmx_fops,    NULL },
 	{ "fb0",     MKDEV(29, 0), 0660, &fb_fops,     NULL },
 	{ "kbd",     MKDEV(10, 1), 0600, &kbd_fops,    NULL },
 	{ "mouse",   MKDEV(10, 2), 0660, &mouse_fops,  NULL },
@@ -161,6 +162,8 @@ static struct chrdev devices[] = {
 
 static struct inode *devfs_root;
 static struct inode *fd_link;	/* /dev/fd -> /proc/self/fd */
+static struct inode *pts_dir;	/* /dev/pts: pty slaves */
+static struct inode *shm_dir;	/* /dev/shm: a tmpfs is mounted here */
 
 static ssize_t fd_link_readlink(struct inode *ino, char *buf, size_t len)
 {
@@ -188,12 +191,27 @@ static int devfs_lookup(struct inode *dir, const char *name, size_t len,
     struct inode **out)
 {
 	if (len == 2 && name[0] == '.' && name[1] == '.') {
-		/* Only reached for an unmounted devfs. */
-		*out = iget(dir);
+		/* From the root, only reached for an unmounted devfs. */
+		*out = iget(dir == devfs_root ? dir : devfs_root);
+		return 0;
+	}
+	if (dir == pts_dir) {
+		struct inode *ino = pty_lookup(name, len);
+		if (!ino)
+			return -ENOENT;
+		*out = ino;
 		return 0;
 	}
 	if (len == 2 && name[0] == 'f' && name[1] == 'd') {
 		*out = iget(fd_link);
+		return 0;
+	}
+	if (len == 3 && memcmp(name, "pts", 3) == 0) {
+		*out = iget(pts_dir);
+		return 0;
+	}
+	if (len == 3 && memcmp(name, "shm", 3) == 0) {
+		*out = iget(shm_dir);
 		return 0;
 	}
 	for (size_t i = 0; i < ARRAY_SIZE(devices); i++) {
@@ -216,7 +234,24 @@ static ssize_t devfs_readdir(struct file *f, void *buf, size_t len)
 		ino_t ino;
 		unsigned char type = DT_CHR;
 
-		if (pos == 0) {
+		char num[8];
+		if (f->inode == pts_dir) {
+			if (pos == 0 || pos == 1) {
+				name = pos ? ".." : ".";
+				ino = pos ? devfs_root->ino : pts_dir->ino;
+				type = DT_DIR;
+			} else {
+				int slot = pos - 2;
+				struct inode *pi = pty_next(&slot);
+				if (!pi)
+					break;
+				snprintf(num, sizeof(num), "%u",
+				    (unsigned)(pi->rdev & 0xff));
+				name = num;
+				ino = pi->ino;
+				pos = slot + 1;		/* resume after this slot */
+			}
+		} else if (pos == 0) {
 			name = ".";
 			ino = devfs_root->ino;
 			type = DT_DIR;
@@ -232,6 +267,14 @@ static ssize_t devfs_readdir(struct file *f, void *buf, size_t len)
 			name = "fd";
 			ino = fd_link->ino;
 			type = DT_LNK;
+		} else if ((size_t)(pos - 2) == ARRAY_SIZE(devices) + 1) {
+			name = "pts";
+			ino = pts_dir->ino;
+			type = DT_DIR;
+		} else if ((size_t)(pos - 2) == ARRAY_SIZE(devices) + 2) {
+			name = "shm";
+			ino = shm_dir->ino;
+			type = DT_DIR;
 		} else {
 			break;
 		}
@@ -269,6 +312,14 @@ struct inode *devfs_create_root(void)
 	devfs_root->nlink = 2;
 	devfs_root->iops = &devfs_dir_iops;
 	devfs_root->fops = &devfs_dir_fops;
+
+	pts_dir = inode_alloc(DEV_DEVFS, S_IFDIR | 0755);
+	shm_dir = inode_alloc(DEV_DEVFS, S_IFDIR | 01777);
+	if (!pts_dir || !shm_dir)
+		panic("devfs: out of memory");
+	pts_dir->nlink = shm_dir->nlink = 2;
+	pts_dir->iops = shm_dir->iops = &devfs_dir_iops;
+	pts_dir->fops = shm_dir->fops = &devfs_dir_fops;
 
 	fd_link = inode_alloc(DEV_DEVFS, S_IFLNK | 0777);
 	if (!fd_link)

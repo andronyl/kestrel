@@ -62,6 +62,14 @@ static void mount_initial_fs(struct multiboot_info *mbi)
 	vfs_mount(dev, devfs_create_root(), "/dev", "devfs");
 	iput(dev);
 
+	/* POSIX shared memory objects (shm_open) live in /dev/shm. */
+	struct inode *shm, *shm_root = tmpfs_create_root();
+	if (!shm_root || vfs_lookup("/dev/shm", LOOKUP_DIR, &shm))
+		panic("cannot create /dev/shm");
+	shm_root->mode = S_IFDIR | 01777;
+	vfs_mount(shm, shm_root, "/dev/shm", "tmpfs");
+	iput(shm);
+
 	struct inode *proc;
 	vfs_mknod("/proc", S_IFDIR | 0555, 0);
 	if (vfs_lookup("/proc", LOOKUP_DIR, &proc))

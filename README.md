@@ -87,6 +87,7 @@ The kernel is a Multiboot ELF, so other Multiboot loaders work too. Pass
   mouse, the 16550 UART, the 8254 timer, the CMOS clock, and a frame
   buffer (`/dev/fb0`) on the Bochs/VirtualBox graphics adapter
 - Unix domain sockets, with descriptor passing and peer credentials
+- Pseudo-terminals (`/dev/ptmx`, `/dev/pts`) and POSIX shared memory
 - `mmap`, `munmap` and `mprotect`: anonymous and file mappings, shared
   or private, and device memory
 - 108 system calls; [docs/design.md](docs/design.md) lists them

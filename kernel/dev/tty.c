@@ -321,6 +321,14 @@ int tty_open(struct tty *tty, struct file *f)
 	return 0;
 }
 
+/* Room in the input queue, for a pty master's writes. */
+unsigned tty_input_room(struct tty *tty)
+{
+	unsigned used = rb_count(tty);
+
+	return used < TTY_BUF_SIZE - 1 ? TTY_BUF_SIZE - 1 - used : 0;
+}
+
 static ssize_t read_canonical(struct tty *tty, char *buf, size_t n,
     bool nonblock)
 {
@@ -329,6 +337,10 @@ static ssize_t read_canonical(struct tty *tty, char *buf, size_t n,
 	int err;
 
 	while (tty->lines == 0) {
+		if (tty->hungup) {
+			irq_restore(flags);
+			return 0;
+		}
 		if (nonblock) {
 			irq_restore(flags);
 			return -EAGAIN;
@@ -374,7 +386,7 @@ static ssize_t read_raw(struct tty *tty, char *buf, size_t n, bool nonblock)
 	} else if (vmin == 0) {
 		/* Wait at most VTIME for the first byte. */
 		uint64_t deadline = ticks + timeout;
-		while (!rb_count(tty) && ticks < deadline &&
+		while (!rb_count(tty) && ticks < deadline && !tty->hungup &&
 		    !(err = sleep_on_deadline(tty, true, deadline)))
 			;
 		want = 0;
@@ -382,7 +394,7 @@ static ssize_t read_raw(struct tty *tty, char *buf, size_t n, bool nonblock)
 		/* Wait for VMIN bytes; VTIME, if set, is an inter-byte timer. */
 		unsigned seen = rb_count(tty);
 		uint64_t deadline = 0;
-		while (rb_count(tty) < want && !err) {
+		while (rb_count(tty) < want && !err && !tty->hungup) {
 			if (vtime && seen) {
 				if (ticks >= deadline)
 					break;
@@ -426,9 +438,11 @@ ssize_t tty_read(struct file *f, void *buf, size_t n, off_t *off)
 		return err;
 	if (n == 0)
 		return 0;
-	if (L(tty, ICANON))
-		return read_canonical(tty, buf, n, nonblock);
-	return read_raw(tty, buf, n, nonblock);
+	ssize_t ret = L(tty, ICANON) ? read_canonical(tty, buf, n, nonblock) :
+	    read_raw(tty, buf, n, nonblock);
+	if (ret > 0)
+		wakeup(&tty->rhead);	/* writers waiting for input room */
+	return ret;
 }
 
 ssize_t tty_write(struct file *f, const void *buf, size_t n, off_t *off)
@@ -442,8 +456,23 @@ ssize_t tty_write(struct file *f, const void *buf, size_t n, off_t *off)
 		if (err)
 			return err;
 	}
-	for (size_t i = 0; i < n; i++)
+	if (tty->hungup)
+		return -EIO;
+	for (size_t i = 0; i < n; i++) {
+		/* Leave room for a CR before LF. */
+		while (tty->write_room && tty->write_room(tty) < 2) {
+			if (i)
+				return i;
+			if (f->flags & O_NONBLOCK)
+				return -EAGAIN;
+			int err = sleep_on(&tty->column, true);
+			if (err)
+				return err;
+			if (tty->hungup)
+				return -EIO;
+		}
 		out_char(tty, s[i]);
+	}
 	return n;
 }
 
@@ -451,8 +480,13 @@ int tty_poll(struct file *f)
 {
 	struct tty *tty = f->priv;
 	bool readable = L(tty, ICANON) ? tty->lines > 0 : rb_count(tty) > 0;
+	int ev = readable ? POLLIN : 0;
 
-	return POLLOUT | (readable ? POLLIN : 0);
+	if (tty->hungup)
+		return ev | POLLIN | POLLHUP;
+	if (!tty->write_room || tty->write_room(tty) >= 2)
+		ev |= POLLOUT;
+	return ev;
 }
 
 static int set_termios(struct tty *tty, const struct __k_termios *t,

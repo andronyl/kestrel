@@ -54,6 +54,7 @@ int fsync(int fd);
 void sync(void);
 int isatty(int fd);
 char *ttyname(int fd);
+int ttyname_r(int fd, char *buf, size_t size);
 
 pid_t fork(void);
 int execve(const char *path, char *const argv[], char *const envp[]);
