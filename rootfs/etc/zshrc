@@ -1,0 +1,25 @@
+# System-wide settings for interactive zsh sessions.
+
+# Prompt: the current directory (shortened to ~ in the home directory),
+# then # for root or % for anyone else.  Colour on the right: the time.
+PROMPT='%B%F{green}%n@%m%f%b:%B%F{blue}%~%f%b %# '
+RPROMPT='%F{yellow}%*%f'
+
+HISTFILE=~/.zsh_history
+HISTSIZE=1000
+SAVEHIST=1000
+setopt append_history hist_ignore_dups share_history
+setopt auto_cd interactive_comments no_beep
+
+# Emacs-style editing, with the usual keys for Home, End and Delete.
+bindkey -e
+bindkey '\e[H' beginning-of-line
+bindkey '\e[F' end-of-line
+bindkey '\e[3~' delete-char
+
+# Tab completion.
+autoload -Uz compinit && compinit -u
+zstyle ':completion:*' menu select
+
+alias ll='ls -l'
+alias la='ls -A'

@@ -7,6 +7,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <pwd.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,7 +17,7 @@
 
 #define CONSOLE		"/dev/console"
 #define RC		"/etc/rc"
-#define SHELL		"/bin/sh"
+#define SHELL		"/bin/sh"	/* for /etc/rc, and if all else fails */
 
 /*
  * init itself opens the console with O_NOCTTY: as a session leader it
@@ -41,7 +42,7 @@ static void open_console(int flags)
  * Start a program in its own session with the console as its controlling
  * terminal.  Returns the child's pid.
  */
-static pid_t spawn(char *const argv[])
+static pid_t spawn(const char *path, char *const argv[])
 {
 	pid_t pid = fork();
 
@@ -58,8 +59,8 @@ static pid_t spawn(char *const argv[])
 		close(1);
 		close(2);
 		open_console(0);	/* acquires the controlling terminal */
-		execve(argv[0], argv, environ);
-		fprintf(stderr, "init: %s: %s\n", argv[0], strerror(errno));
+		execve(path, argv, environ);
+		fprintf(stderr, "init: %s: %s\n", path, strerror(errno));
 		_exit(127);
 	}
 	return pid;
@@ -75,6 +76,17 @@ static int wait_for(pid_t pid)
 		if (r < 0 && errno == ECHILD)
 			return -1;
 	return status;
+}
+
+/* root's login shell from the password file, if it can be run. */
+static const char *login_shell(void)
+{
+	struct passwd *pw = getpwuid(0);
+
+	if (pw && pw->pw_shell && *pw->pw_shell &&
+	    access(pw->pw_shell, X_OK) == 0)
+		return pw->pw_shell;
+	return SHELL;
 }
 
 int main(void)
@@ -95,21 +107,26 @@ int main(void)
 
 	setenv("PATH", "/bin:/sbin", 1);
 	setenv("HOME", "/root", 1);
-	setenv("SHELL", SHELL, 1);
 	setenv("TERM", "vt100", 1);
 	setenv("USER", "root", 1);
 	setenv("LOGNAME", "root", 1);
 
 	if (access(RC, R_OK) == 0) {
-		char *rc[] = { SHELL, RC, NULL };
-		pid_t pid = spawn(rc);
+		char *rc[] = { "sh", RC, NULL };
+		pid_t pid = spawn(SHELL, rc);
 		if (pid > 0)
 			wait_for(pid);
 	}
 
 	for (;;) {
-		char *sh[] = { SHELL, "-l", NULL };
-		pid_t pid = spawn(sh);
+		/* A leading '-' in argv[0] tells a shell it is a login shell. */
+		const char *shell = login_shell();
+		const char *base = strrchr(shell, '/');
+		char arg0[64];
+		snprintf(arg0, sizeof(arg0), "-%s", base ? base + 1 : shell);
+		setenv("SHELL", shell, 1);
+		char *sh[] = { arg0, NULL };
+		pid_t pid = spawn(shell, sh);
 		if (pid < 0) {
 			sleep(1);
 			continue;

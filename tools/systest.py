@@ -18,6 +18,7 @@ import threading
 import time
 
 PROMPT = re.compile(r"/[^\n]* # $")
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 class Console:
@@ -26,6 +27,7 @@ class Console:
                                      stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT)
         self.buf = ""
+        self.pending = ""	# an escape sequence split across reads
         self.log = log
         self.chunks = queue.Queue()
         threading.Thread(target=self._reader, daemon=True).start()
@@ -45,7 +47,13 @@ class Console:
             return
         if chunk is None:
             raise EOFError("QEMU exited")
-        chunk = chunk.replace("\r", "")
+        chunk = self.pending + chunk.replace("\r", "")
+        self.pending = ""
+        esc = chunk.rfind("\x1b")
+        if esc >= 0 and not re.match(r"\x1b\[[0-9;?]*[A-Za-z]", chunk[esc:]) \
+                and len(chunk) - esc < 16:
+            chunk, self.pending = chunk[:esc], chunk[esc:]
+        chunk = ANSI.sub("", chunk)
         self.log.write(chunk)
         self.log.flush()
         self.buf += chunk
@@ -177,7 +185,14 @@ def main():
     with open(args.log, "w") as log:
         con = Console(cmd, log)
         try:
-            con.expect(PROMPT, timeout=30)
+            # The checks below are about Kestrel's own shell and terminal
+            # driver, whatever the login shell is.
+            _, m = con.expect(r"(/ # $|root@kestrel:[^\n]*# )", timeout=30)
+            if m.group(1) != "/ # ":
+                time.sleep(1)
+                con.buf = ""
+                con.send("exec /bin/sh -l\r")
+                con.expect(PROMPT, timeout=10)
             interactive_tests(con, t)
 
             con.send("/test/run\r")

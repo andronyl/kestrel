@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* Processes: fork, copy-on-write, exec, wait, exit status, sessions. */
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -225,6 +228,49 @@ static void test_many_children(void)
 	CHECK(ok && sum == n * (n - 1) / 2, "%d concurrent children reaped", n);
 }
 
+static void test_spawn(void)
+{
+	posix_spawn_file_actions_t fa;
+	posix_spawnattr_t attr;
+	char *argv[] = { "echo", "spawned", NULL };
+	char *bad[] = { "no-such-program", NULL };
+	extern char **environ;
+	char buf[32] = "";
+	int p[2], status;
+	pid_t pid;
+
+	pipe(p);
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, p[1], 1);
+	posix_spawn_file_actions_addclose(&fa, p[0]);
+	posix_spawnattr_init(&attr);
+	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+	posix_spawnattr_setpgroup(&attr, 0);
+	CHECK(posix_spawnp(&pid, "echo", &fa, &attr, argv, environ) == 0,
+	    "posix_spawnp finds echo on PATH");
+	close(p[1]);
+	CHECK(read(p[0], buf, sizeof(buf) - 1) == 8 &&
+	    strcmp(buf, "spawned\n") == 0, "file actions redirect its output");
+	close(p[0]);
+	CHECK(getpgid(pid) == pid, "POSIX_SPAWN_SETPGROUP makes a new group");
+	CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
+	    WEXITSTATUS(status) == 0, "spawned child exits 0");
+	CHECK(posix_spawnp(&pid, "no-such-program", NULL, NULL, bad,
+	    environ) == ENOENT, "exec failure is returned as ENOENT");
+	posix_spawn_file_actions_destroy(&fa);
+}
+
+static void test_proc_exe(void)
+{
+	char buf[PATH_MAX];
+	ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+
+	if (n >= 0)
+		buf[n] = '\0';
+	CHECK(n > 0 && strcmp(buf, "/test/bin/proc") == 0,
+	    "/proc/self/exe names the running program");
+}
+
 int main(void)
 {
 	test_fork_wait();
@@ -236,5 +282,7 @@ int main(void)
 	test_sessions();
 	test_brk();
 	test_many_children();
+	test_spawn();
+	test_proc_exe();
 	return DONE();
 }

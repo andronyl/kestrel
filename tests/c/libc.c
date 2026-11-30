@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* The C library: formatting, conversions, sorting, regex, time. */
+#include <arpa/inet.h>
 #include <fnmatch.h>
 #include <limits.h>
+#include <math.h>
 #include <regex.h>
 #include <setjmp.h>
 #include <stdint.h>
@@ -49,6 +51,85 @@ static void test_printf(void)
 	CHECK(n == 9 && strcmp(buf, "tru") == 0,
 	    "snprintf truncates and returns the full length");
 #undef FMT
+}
+
+static int close_to(double a, double b)
+{
+	return fabs(a - b) <= 1e-12 * (fabs(b) > 1 ? fabs(b) : 1);
+}
+
+static void test_math(void)
+{
+	CHECK(sqrt(2) == 1.4142135623730951, "sqrt is correctly rounded");
+	CHECK(close_to(pow(2, 0.5), M_SQRT2) && pow(2, 10) == 1024 &&
+	    pow(-2, 3) == -8 && pow(0, 0) == 1, "pow");
+	CHECK(isnan(pow(-2, 0.5)), "pow of a negative base: NaN");
+	CHECK(close_to(exp(1), M_E) && close_to(log(M_E), 1) &&
+	    log10(1000) == 3 && log2(8) == 3, "exp and logs");
+	CHECK(close_to(sin(M_PI / 6), 0.5) && close_to(cos(M_PI / 3), 0.5) &&
+	    close_to(tan(M_PI / 4), 1), "sin, cos, tan");
+	CHECK(close_to(sin(1e6), -0.34999350217129294), "sin of a large argument");
+	CHECK(close_to(atan2(1, 1), M_PI_4) && close_to(asin(1), M_PI_2) &&
+	    close_to(acos(0), M_PI_2), "inverse trigonometry");
+	CHECK(floor(-1.5) == -2 && ceil(-1.5) == -1 && round(2.5) == 3 &&
+	    round(-2.5) == -3 && trunc(-1.7) == -1, "rounding functions");
+	CHECK(fmod(7.5, 2) == 1.5 && fmod(-7.5, 2) == -1.5, "fmod");
+	int e;
+	CHECK(frexp(8, &e) == 0.5 && e == 4 && ldexp(0.5, 4) == 8, "frexp/ldexp");
+	double ip;
+	CHECK(modf(3.25, &ip) == 0.25 && ip == 3, "modf");
+	CHECK(close_to(tgamma(5), 24) && close_to(lgamma(10), log(362880)),
+	    "gamma functions");
+	CHECK(close_to(erf(0.5), 0.5204998778130465) &&
+	    close_to(erfc(3), 2.209049699858544e-05), "erf and erfc");
+	CHECK(hypot(3, 4) == 5 && cbrt(27) == 3, "hypot and cbrt");
+}
+
+/* Reference values from mpmath at 30 digits: J0 J1 Y0 Y1 J5 Y5 J30. */
+static const struct { double x; double v[7]; } bessel_ref[] = {
+	{ 0.1, { 0.997501562066040032, 0.049937526036242000321, -1.5342386513503668083, -6.4589510947020266377, 2.6030817909644415564e-9, -24461484.502303908563, 3.5107914446214630753e-72 } },
+	{ 0.5, { 0.93846980724081290423, 0.24226845767487388638, -0.44451873350670655715, -1.4714723926702430692, 8.053627241357474086e-6, -7946.3014788074733418, 3.2633568289139784981e-51 } },
+	{ 1, { 0.76519768655796655145, 0.44005058574493351596, 0.088256964215676957983, -0.78121282130028871655, 0.00024975773021123443138, -260.40586662581222072, 3.4828697942514829022e-42 } },
+	{ 2.5, { -0.048383776468197996327, 0.49709410246427403801, 0.49807035961523188783, 0.14591813796678579888, 0.019501625134503219886, -3.830176000740751863, 2.8955641962077116122e-30 } },
+	{ 5, { -0.17759677131433830435, -0.32757913759146522204, -0.30851762524903378007, 0.1478631433912268448, 0.26114054612017009005, -0.45369482249110188076, 2.6711772782507988106e-21 } },
+	{ 7.9, { 0.19436184484127823969, 0.21917939992175120327, 0.20652094814437576859, -0.18172107728057312765, 0.20747350940067680728, 0.24328702690964158718, 1.7943809060373143327e-15 } },
+	{ 10, { -0.2459357644513483352, 0.04347274616886143667, 0.055671167283599391424, 0.24901542420695388392, -0.23406152818679364044, 0.1354030476893623032, 1.5510960782574670069e-12 } },
+	{ 12.5, { 0.14688405470042110231, -0.16548380461475971846, -0.17121430684466928735, -0.15383825653750118008, 0.034737699762239727682, -0.23290393783115078509, 7.8366311263301171435e-10 } },
+	{ 16.9, { -0.17878338789121921704, -0.080749254250141969975, -0.075431547555802846918, 0.17663144309012717807, -0.18060830272195970173, 0.082375189413375223741, 2.1972122850496003151e-6 } },
+	{ 17.1, { -0.1592853315322653069, -0.11351884829143513548, -0.10881904730042998866, 0.15617391314836485521, -0.19173984557320762259, 0.046234885989870222845, 2.9464974042421774048e-6 } },
+	{ 20, { 0.16702466434058315473, 0.066833124175850045579, 0.062640596809383831162, -0.16551161436252129586, 0.15116976798239497461, -0.10003576788953242697, 0.00012401536360354327865 } },
+	{ 30, { -0.086367983581040211336, -0.11875106261662293652, -0.11729573168666402525, 0.084425570661747234891, -0.14324029551207707699, 0.031627359289264433312, 0.14393585001030721029 } },
+	{ 50, { 0.055812327669251815005, -0.097511828125175137661, -0.098064995470077079029, -0.056795668562014767942, -0.081400247696569639644, -0.078548413913081653386, 0.048434257245509417485 } },
+	{ 100, { 0.019985850304223122424, -0.077145352014112158033, -0.077244313365083152254, -0.020372312002759793305, -0.074195736964513920834, -0.029480196281661895696, 0.081460129581172222968 } },
+	{ 1000, { 0.024786686152420174561, 0.0047283119070895239176, 0.0047159179776228133998, -0.024784331292351778915, 0.0050254069452331860742, -0.024725956719740690746, -0.020271896981075845238 } },
+};
+
+static void test_bessel(void)
+{
+	double worst = 0, worst_x = 0;
+	int worst_f = 0, bad = 0;
+
+	for (size_t i = 0; i < sizeof(bessel_ref) / sizeof(bessel_ref[0]); i++) {
+		double x = bessel_ref[i].x;
+		double got[7] = { j0(x), j1(x), y0(x), y1(x), jn(5, x), yn(5, x),
+		    jn(30, x) };
+		for (int f = 0; f < 7; f++) {
+			double want = bessel_ref[i].v[f];
+			double err = fabs(got[f] - want) / (fabs(want) + 1e-300);
+			/* Near a zero only the absolute error is meaningful. */
+			if (fabs(got[f] - want) < 1e-15)
+				err = 0;
+			if (err > worst) {
+				worst = err;
+				worst_x = x;
+				worst_f = f;
+			}
+			if (err > 1e-11)
+				bad++;
+		}
+	}
+	CHECK(bad == 0, "Bessel functions agree with mpmath (worst relative "
+	    "error %.1e, function %d at x = %g)", worst, worst_f, worst_x);
 }
 
 static void test_scanf(void)
@@ -319,9 +400,33 @@ static void test_stdio(void)
 	unlink(path);
 }
 
+static void test_inet(void)
+{
+	unsigned char a[16];
+	char out[INET6_ADDRSTRLEN];
+
+	CHECK(inet_pton(AF_INET, "192.168.1.20", a) == 1 && a[0] == 192 &&
+	    a[3] == 20, "inet_pton IPv4");
+	CHECK(inet_pton(AF_INET, "1.2.3.256", a) == 0 &&
+	    inet_pton(AF_INET, "1.2.3", a) == 0 &&
+	    inet_pton(AF_INET, "01.2.3.4", a) == 0, "inet_pton rejects bad IPv4");
+	CHECK(inet_pton(AF_INET6, "fe80::1:2", a) == 1 && a[0] == 0xfe &&
+	    a[13] == 1 && a[15] == 2, "inet_pton IPv6 with ::");
+	CHECK(inet_ntop(AF_INET6, a, out, sizeof(out)) &&
+	    strcmp(out, "fe80::1:2") == 0, "inet_ntop compresses zeros");
+	inet_pton(AF_INET6, "::ffff:10.0.0.1", a);
+	CHECK(a[10] == 0xff && a[12] == 10 && a[15] == 1,
+	    "inet_pton IPv6 with embedded IPv4");
+	CHECK(htons(0x1234) == 0x3412 && ntohl(htonl(0xdeadbeef)) == 0xdeadbeef,
+	    "byte order conversion");
+}
+
 int main(void)
 {
 	test_printf();
+	test_math();
+	test_bessel();
+	test_inet();
 	test_scanf();
 	test_conversions();
 	test_sort();
