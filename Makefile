@@ -7,6 +7,7 @@
 #   make run        boot in QEMU on the serial console
 #   make run-vga    boot in QEMU with a VGA window
 #   make test       boot in QEMU and run the system test suite
+#   make iso        bootable CD image (GRUB), e.g. for VirtualBox
 #   make clean
 
 CC	:= clang
@@ -122,6 +123,20 @@ all: $(B)/kernel.elf $(B)/initrd.tar
 QEMUFLAGS := -kernel $(B)/kernel.elf -initrd $(B)/initrd.tar -m 128M \
 	     -no-reboot
 
+# A BIOS-bootable CD image with GRUB as the boot loader.  Needs
+# grub-mkrescue, the i386-pc GRUB modules and xorriso.
+$(B)/kestrel.iso: $(B)/kernel.elf $(B)/initrd.tar boot/grub.cfg
+	@rm -rf $(B)/iso
+	@mkdir -p $(B)/iso/boot/grub
+	cp $(B)/kernel.elf $(B)/initrd.tar $(B)/iso/boot/
+	cp boot/grub.cfg $(B)/iso/boot/grub/
+	grub-mkrescue -o $@ $(B)/iso 2>/dev/null
+
+iso: $(B)/kestrel.iso
+
+run-iso: $(B)/kestrel.iso
+	$(QEMU) -cdrom $< -m 128M -serial stdio -no-reboot
+
 run: all
 	$(QEMU) $(QEMUFLAGS) -nographic
 
@@ -135,7 +150,7 @@ test: all
 clean:
 	rm -rf $(B)
 
-.PHONY: all run run-vga test clean
+.PHONY: all iso run run-iso run-vga test clean
 .DEFAULT_GOAL := all
 .SECONDARY:
 

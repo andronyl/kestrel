@@ -7,7 +7,9 @@ read alongside the source, which explains the details where they occur.
 
 The boot loader (QEMU's built-in Multiboot loader, or GRUB) loads the
 kernel at 1 MiB physical and jumps to `_start` in
-`kernel/arch/i386/boot.S` with paging off. `_start` installs a temporary
+`kernel/arch/i386/boot.S` with paging off. `_start` and the Multiboot
+header live in a small `.boot` section linked at their physical
+addresses, so the ELF entry point is valid for any Multiboot loader. `_start` installs a temporary
 page directory that maps the first 16 MiB both at 0 and at `0xC0000000`,
 enables paging, and jumps to the higher-half address. `kmain`
 (`kernel/main.c`) then:

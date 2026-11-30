@@ -45,7 +45,8 @@ boot_stack:
 	.skip	16384
 boot_stack_top:
 
-	.section .text
+	/* Linked at its physical address: runs before paging is on. */
+	.section .boot.text, "ax"
 	.globl	_start
 _start:
 	cli
@@ -61,9 +62,11 @@ _start:
 	orl	$0x80010000, %ecx	/* CR0.PG | CR0.WP */
 	movl	%ecx, %cr0
 
-	movl	$1f, %ecx
+	movl	$higher_half, %ecx
 	jmp	*%ecx
-1:
+
+	.section .text
+higher_half:
 	movl	$boot_stack_top, %esp
 	xorl	%ebp, %ebp
 	pushl	%ebx

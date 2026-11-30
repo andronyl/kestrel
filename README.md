@@ -17,7 +17,7 @@ run unchanged.
 ## Building and running
 
 You need clang, lld (`ld.lld`, `llvm-ar`), GNU make, GNU tar and
-`qemu-system-i386`. On Debian or Ubuntu:
+`qemu-system-i386`. To build a bootable ISO you also need GRUB (see below). On Debian or Ubuntu:
 
     apt install clang lld llvm make tar qemu-system-x86
 
@@ -30,9 +30,26 @@ Then:
 
 `make run` puts the console on your terminal. Exit QEMU with `Ctrl-A x`.
 
-The kernel is a Multiboot ELF, so any Multiboot loader such as GRUB can boot
-it on real hardware or another emulator. Pass `build/initrd.tar` as the
-first module. The kernel command line accepts `init=/path/to/program`.
+### VirtualBox, other emulators, real hardware
+
+    make iso        # build/kestrel.iso: a BIOS-bootable CD image using GRUB
+
+This needs `grub-mkrescue`, the BIOS GRUB modules and `xorriso`
+(`apt install grub-pc-bin grub-common xorriso mtools`). To run it in
+VirtualBox:
+
+1. Create a VM: type **Other**, version **Other/Unknown** (32-bit), 128 MB
+   of memory or more, and no hard disk.
+2. In **System**, keep the BIOS firmware (leave **Enable EFI** off).
+3. In **Storage**, attach `kestrel.iso` to the optical drive.
+4. Start the VM. GRUB boots Kestrel after three seconds.
+
+The console is the VM window. The kernel also writes to COM1, so enabling
+a serial port in VirtualBox gives a second copy of the console.
+
+The kernel is a Multiboot ELF, so other Multiboot loaders work too. Pass
+`initrd.tar` as the first module. The kernel command line accepts
+`init=/path/to/program`; the GRUB menu has an entry using `init=/bin/sh`.
 
 ## What is in it
 
