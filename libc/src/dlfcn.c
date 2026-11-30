@@ -1,30 +1,38 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Dynamic loading in a statically linked program: there is no dynamic
+ * linker, so dlopen() fails.  dl_iterate_phdr() and dladdr() still
+ * describe the program itself.  libc.so replaces all of this with the
+ * real thing (ldso/dynlink.c).
+ */
 #include <dlfcn.h>
-#include <errno.h>
-#include <net/if.h>
+#include <link.h>
 #include <stddef.h>
 
 static const char *dl_error;
+extern const Elf32_Phdr *__static_phdr;
+extern unsigned __static_phnum;
 
 void *dlopen(const char *path, int mode)
 {
-	(void)path, (void)mode;
-	dl_error = "dynamic loading is not supported (Kestrel is static-only)";
+	(void)mode;
+	if (!path)
+		return (void *)&dl_error;	/* the program: has no symbols */
+	dl_error = "dynamic loading is not available in a static program";
 	return NULL;
 }
 
 void *dlsym(void *restrict handle, const char *restrict name)
 {
 	(void)handle, (void)name;
-	dl_error = "dynamic loading is not supported (Kestrel is static-only)";
+	dl_error = "symbol lookup is not available in a static program";
 	return NULL;
 }
 
 int dlclose(void *handle)
 {
 	(void)handle;
-	dl_error = "invalid handle";
-	return -1;
+	return 0;
 }
 
 char *dlerror(void)
@@ -35,29 +43,21 @@ char *dlerror(void)
 	return (char *)e;
 }
 
-unsigned if_nametoindex(const char *name)
+int dladdr(const void *addr, Dl_info *info)
 {
-	(void)name;
-	errno = ENXIO;
+	(void)addr, (void)info;
 	return 0;
 }
 
-char *if_indextoname(unsigned index, char *name)
+int dl_iterate_phdr(int (*cb)(struct dl_phdr_info *, size_t, void *),
+    void *data)
 {
-	(void)index, (void)name;
-	errno = ENXIO;
-	return NULL;
-}
+	struct dl_phdr_info info = {
+		.dlpi_addr = 0,
+		.dlpi_name = "",
+		.dlpi_phdr = __static_phdr,
+		.dlpi_phnum = __static_phnum,
+	};
 
-/* An empty list: just the terminating entry. */
-struct if_nameindex *if_nameindex(void)
-{
-	static struct if_nameindex none = { 0, NULL };
-
-	return &none;
-}
-
-void if_freenameindex(struct if_nameindex *ptr)
-{
-	(void)ptr;
+	return __static_phdr ? cb(&info, sizeof(info), data) : 0;
 }

@@ -6,6 +6,17 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define TLS_MODULES_MAX	63
+
+struct tls_module {
+	const void	*image;		/* initial contents */
+	size_t		filesz, memsz, align;
+	size_t		offset;		/* below tp; 0 if made on demand */
+};
+
+extern struct tls_module __tls_modules[];
+extern size_t __tls_nmodules;
+
 /*
  * The thread control block, at the thread pointer (%gs base).  The first
  * words follow the i386 System V TLS ABI and the layout other C libraries
@@ -39,6 +50,7 @@ struct __pthread {
 	char		name[16];
 	void		*specific[PTHREAD_KEYS_MAX];
 	struct __pthread *dead_next;	/* reclaim list */
+	void		*dtv_slots[TLS_MODULES_MAX + 1];	/* by module id */
 };
 
 enum { T_JOINABLE, T_DETACHED, T_EXITING, T_JOINED };
@@ -64,6 +76,12 @@ void __unlock(volatile int *l);
 
 /* thread.c */
 void __init_tls(uintptr_t *auxv);
+size_t __tls_add_module(const void *image, size_t filesz, size_t memsz,
+    size_t align, bool static_tls);
+void __tls_init_main(void);
+void __tls_set_guard(uintptr_t guard);
+struct tls_index;
+void *__tls_get_addr(struct tls_index *ti);
 void __run_key_destructors(struct __pthread *t);
 extern volatile int __malloc_lock;
 

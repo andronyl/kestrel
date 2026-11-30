@@ -166,16 +166,25 @@ static struct chrdev devices[] = {
 };
 
 static struct inode *devfs_root;
-static struct inode *fd_link;	/* /dev/fd -> /proc/self/fd */
+/* Symbolic links into /proc/self/fd. */
+static const struct {
+	const char	*name;
+	const char	*target;
+} links[] = {
+	{ "fd",     "/proc/self/fd" },
+	{ "stdin",  "/proc/self/fd/0" },
+	{ "stdout", "/proc/self/fd/1" },
+	{ "stderr", "/proc/self/fd/2" },
+};
+static struct inode *link_inodes[4];
 static struct inode *pts_dir;	/* /dev/pts: pty slaves */
 static struct inode *shm_dir;	/* /dev/shm: a tmpfs is mounted here */
 
 static ssize_t fd_link_readlink(struct inode *ino, char *buf, size_t len)
 {
-	static const char target[] = "/proc/self/fd";
-	size_t n = MIN(len, sizeof(target) - 1);
+	const char *target = links[(uintptr_t)ino->priv].target;
+	size_t n = MIN(len, strlen(target));
 
-	(void)ino;
 	memcpy(buf, target, n);
 	return n;
 }
@@ -207,9 +216,12 @@ static int devfs_lookup(struct inode *dir, const char *name, size_t len,
 		*out = ino;
 		return 0;
 	}
-	if (len == 2 && name[0] == 'f' && name[1] == 'd') {
-		*out = iget(fd_link);
-		return 0;
+	for (size_t i = 0; i < ARRAY_SIZE(links); i++) {
+		if (strlen(links[i].name) == len &&
+		    memcmp(links[i].name, name, len) == 0) {
+			*out = iget(link_inodes[i]);
+			return 0;
+		}
 	}
 	if (len == 3 && memcmp(name, "pts", 3) == 0) {
 		*out = iget(pts_dir);
@@ -268,15 +280,19 @@ static ssize_t devfs_readdir(struct file *f, void *buf, size_t len)
 		} else if ((size_t)(pos - 2) < ARRAY_SIZE(devices)) {
 			name = devices[pos - 2].name;
 			ino = devices[pos - 2].inode->ino;
-		} else if ((size_t)(pos - 2) == ARRAY_SIZE(devices)) {
-			name = "fd";
-			ino = fd_link->ino;
+		} else if ((size_t)(pos - 2) < ARRAY_SIZE(devices) +
+		    ARRAY_SIZE(links)) {
+			size_t i = pos - 2 - ARRAY_SIZE(devices);
+			name = links[i].name;
+			ino = link_inodes[i]->ino;
 			type = DT_LNK;
-		} else if ((size_t)(pos - 2) == ARRAY_SIZE(devices) + 1) {
+		} else if ((size_t)(pos - 2) == ARRAY_SIZE(devices) +
+		    ARRAY_SIZE(links)) {
 			name = "pts";
 			ino = pts_dir->ino;
 			type = DT_DIR;
-		} else if ((size_t)(pos - 2) == ARRAY_SIZE(devices) + 2) {
+		} else if ((size_t)(pos - 2) == ARRAY_SIZE(devices) +
+		    ARRAY_SIZE(links) + 1) {
 			name = "shm";
 			ino = shm_dir->ino;
 			type = DT_DIR;
@@ -326,12 +342,16 @@ struct inode *devfs_create_root(void)
 	pts_dir->iops = shm_dir->iops = &devfs_dir_iops;
 	pts_dir->fops = shm_dir->fops = &devfs_dir_fops;
 
-	fd_link = inode_alloc(DEV_DEVFS, S_IFLNK | 0777);
-	if (!fd_link)
-		panic("devfs: out of memory");
-	fd_link->nlink = 1;
-	fd_link->size = 13;
-	fd_link->iops = &fd_link_iops;
+	for (size_t i = 0; i < ARRAY_SIZE(links); i++) {
+		struct inode *l = inode_alloc(DEV_DEVFS, S_IFLNK | 0777);
+		if (!l)
+			panic("devfs: out of memory");
+		l->nlink = 1;
+		l->size = strlen(links[i].target);
+		l->iops = &fd_link_iops;
+		l->priv = (void *)(uintptr_t)i;
+		link_inodes[i] = l;
+	}
 
 	for (size_t i = 0; i < ARRAY_SIZE(devices); i++) {
 		struct inode *ino = inode_alloc(DEV_DEVFS,

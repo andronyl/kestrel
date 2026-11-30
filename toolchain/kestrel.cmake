@@ -15,6 +15,6 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
-# Configure checks link real (static) executables, so that a function
+# Configure checks link real executables, so that a function
 # check finds only what libc really has; they cannot be run on the host.
 set(CMAKE_CROSSCOMPILING_EMULATOR "")

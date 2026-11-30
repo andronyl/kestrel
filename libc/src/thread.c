@@ -37,10 +37,18 @@ struct phdr {
 	uint32_t p_filesz, p_memsz, p_flags, p_align;
 };
 
-/* The program's TLS segment: what each thread's block starts as. */
-static const void *tls_image;
-static size_t tls_filesz, tls_memsz, tls_align = 4;
-static size_t tls_size;			/* memsz rounded up to its alignment */
+/*
+ * TLS modules: the program and, when dynamically linked, each shared
+ * object with a PT_TLS segment.  Modules present at startup have their
+ * blocks in the static area below the thread pointer, the program's
+ * first; modules loaded later by dlopen() get theirs on first use
+ * (__tls_get_addr).  Index 0 is unused: module ids start at 1.
+ */
+struct tls_module __tls_modules[TLS_MODULES_MAX + 1];
+size_t __tls_nmodules;
+static size_t tls_static_size;		/* the static area, up to tp */
+static size_t tls_align = 16;		/* tp alignment */
+static bool tls_frozen;			/* threads exist: no more static TLS */
 
 static struct __pthread *main_thread;
 static volatile int list_lock;
@@ -56,68 +64,78 @@ static void *raw_mmap(size_t len)
 	return (unsigned long)r > -4096UL ? NULL : (void *)r;
 }
 
-static size_t tcb_offset(void)
+/*
+ * Register a TLS module; returns its id.  Static modules (those present
+ * before any thread starts) get an offset below the thread pointer;
+ * variant II puts module k at tp - offset_k, with
+ * offset_k = align_up(offset_k-1 + memsz_k, align_k).
+ */
+size_t __tls_add_module(const void *image, size_t filesz, size_t memsz,
+    size_t align, bool static_tls)
 {
-	size_t align = tls_align > 16 ? tls_align : 16;
+	struct tls_module *m;
 
-	return (tls_size + align - 1) & ~(align - 1);
+	if (__tls_nmodules == TLS_MODULES_MAX)
+		return 0;
+	if (align < 4)
+		align = 4;
+	m = &__tls_modules[++__tls_nmodules];
+	m->image = image;
+	m->filesz = filesz;
+	m->memsz = memsz;
+	m->align = align;
+	m->offset = 0;
+	if (static_tls && !tls_frozen) {
+		tls_static_size = (tls_static_size + memsz + align - 1) &
+		    ~(align - 1);
+		m->offset = tls_static_size;
+		if (align > tls_align)
+			tls_align = align;
+	}
+	return __tls_nmodules;
 }
 
-/* Lay out a TLS block and control block at the top of [base, base+len). */
+/* Lay out the static TLS area and control block at the top of an area. */
 static struct __pthread *setup_tcb(char *base, size_t len)
 {
-	size_t align = tls_align > 16 ? tls_align : 16;
 	uintptr_t tp = (uintptr_t)base + len - sizeof(struct __pthread);
 	struct __pthread *t;
 
-	tp &= ~(uintptr_t)(align - 1);
+	tp &= ~(uintptr_t)(tls_align - 1);
 	t = (struct __pthread *)tp;
 	t->self = t->self2 = t;
+	t->dtv = t->dtv_slots;
 	t->stack_guard = stack_guard;
-	if (tls_memsz) {
-		char *block = (char *)tp - tls_size;
-		memcpy(block, tls_image, tls_filesz);
-		memset(block + tls_filesz, 0, tls_memsz - tls_filesz);
+	for (size_t id = 1; id <= __tls_nmodules; id++) {
+		const struct tls_module *m = &__tls_modules[id];
+		if (!m->offset)
+			continue;
+		char *block = (char *)tp - m->offset;
+		memcpy(block, m->image, m->filesz);
+		memset(block + m->filesz, 0, m->memsz - m->filesz);
+		t->dtv_slots[id] = block;
 	}
 	return t;
 }
 
 static size_t tcb_area(void)
 {
-	return (tcb_offset() + sizeof(struct __pthread) + 2 * 64 + PAGE - 1) &
-	    ~(PAGE - 1);
+	return (tls_static_size + tls_align + sizeof(struct __pthread) +
+	    PAGE - 1) & ~(PAGE - 1);
 }
 
-/* Called first thing at startup, with the auxiliary vector. */
-void __init_tls(uintptr_t *auxv)
+/*
+ * Give the calling (first) thread its control block, once the TLS
+ * modules present at startup are registered.
+ */
+void __tls_init_main(void)
 {
-	const struct phdr *ph = NULL;
-	unsigned phnum = 0;
-
-	for (; auxv[0]; auxv += 2) {
-		if (auxv[0] == AT_PHDR)
-			ph = (const void *)auxv[1];
-		else if (auxv[0] == AT_PHNUM)
-			phnum = auxv[1];
-		else if (auxv[0] == AT_RANDOM)
-			memcpy(&stack_guard, (void *)auxv[1], sizeof(stack_guard));
-	}
-	stack_guard &= ~(uintptr_t)0xff;	/* a NUL stops string overruns */
-	for (unsigned i = 0; ph && i < phnum; i++) {
-		if (ph[i].p_type == PT_TLS) {
-			tls_image = (const void *)ph[i].p_vaddr;
-			tls_filesz = ph[i].p_filesz;
-			tls_memsz = ph[i].p_memsz;
-			if (ph[i].p_align > tls_align)
-				tls_align = ph[i].p_align;
-		}
-	}
-	tls_size = (tls_memsz + tls_align - 1) & ~(tls_align - 1);
-
 	size_t len = tcb_area();
 	char *base = raw_mmap(len);
+
 	if (!base)
 		__syscall1(SYS_exit, 127 << 8);
+	tls_frozen = true;
 	main_thread = setup_tcb(base, len);
 	main_thread->tid = __syscall0(SYS_gettid);
 	main_thread->exit_word = main_thread->tid;
@@ -125,6 +143,78 @@ void __init_tls(uintptr_t *auxv)
 
 	long sel = __syscall1(SYS_set_tls, (long)main_thread);
 	__asm__ volatile("movw %w0, %%gs" : : "r"(sel));
+}
+
+void __tls_set_guard(uintptr_t guard)
+{
+	stack_guard = guard & ~(uintptr_t)0xff;	/* a NUL stops string overruns */
+}
+
+/*
+ * The address of a TLS variable: module and offset, as general-dynamic
+ * code asks for it.  Blocks of modules loaded by dlopen() are made on
+ * first use in each thread.
+ */
+struct tls_index {
+	size_t	module;
+	size_t	offset;
+};
+
+void *__tls_get_addr(struct tls_index *ti)
+{
+	struct __pthread *t = __self();
+	char *block = t->dtv_slots[ti->module];
+
+	if (!block) {
+		const struct tls_module *m = &__tls_modules[ti->module];
+		if (posix_memalign((void **)&block, m->align < sizeof(void *) ?
+		    sizeof(void *) : m->align, m->memsz ? m->memsz : 1))
+			abort();
+		memcpy(block, m->image, m->filesz);
+		memset(block + m->filesz, 0, m->memsz - m->filesz);
+		t->dtv_slots[ti->module] = block;
+	}
+	return block + ti->offset;
+}
+
+/* Free the dynamically made TLS blocks of an exiting thread. */
+static void free_dynamic_tls(struct __pthread *t)
+{
+	for (size_t id = 1; id <= __tls_nmodules; id++) {
+		if (!__tls_modules[id].offset && t->dtv_slots[id]) {
+			free(t->dtv_slots[id]);
+			t->dtv_slots[id] = NULL;
+		}
+	}
+}
+
+/* For dl_iterate_phdr() in a static program. */
+const struct phdr *__static_phdr;
+unsigned __static_phnum;
+
+/* A statically linked program's start: its own TLS segment only. */
+void __init_tls(uintptr_t *auxv)
+{
+	const struct phdr *ph = NULL;
+	unsigned phnum = 0;
+	uintptr_t guard = 0;
+
+	for (; auxv[0]; auxv += 2) {
+		if (auxv[0] == AT_PHDR)
+			ph = (const void *)auxv[1];
+		else if (auxv[0] == AT_PHNUM)
+			phnum = auxv[1];
+		else if (auxv[0] == AT_RANDOM)
+			memcpy(&guard, (void *)auxv[1], sizeof(guard));
+	}
+	__tls_set_guard(guard);
+	__static_phdr = ph;
+	__static_phnum = phnum;
+	for (unsigned i = 0; ph && i < phnum; i++)
+		if (ph[i].p_type == PT_TLS)
+			__tls_add_module((const void *)ph[i].p_vaddr,
+			    ph[i].p_filesz, ph[i].p_memsz, ph[i].p_align, true);
+	__tls_init_main();
 }
 
 int *__errno_location(void)
@@ -241,6 +331,7 @@ _Noreturn void pthread_exit(void *result)
 		c->__fn(c->__arg);
 	}
 	__run_key_destructors(t);
+	free_dynamic_tls(t);
 	t->result = result;
 
 	int old = __sync_val_compare_and_swap(&t->state, T_JOINABLE, T_EXITING);

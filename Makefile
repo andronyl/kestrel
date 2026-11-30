@@ -73,17 +73,38 @@ $(B)/libc.a: $(LOBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 
+# libc.so: the same sources built position-independent, plus the dynamic
+# linker, which it doubles as.  The static-only dlfcn.c stays out.
+# Functions bind within the library; data goes through the GOT, so that
+# a program's copy of a libc variable (R_386_COPY) is the one libc uses.
+SOSRCS	:= $(filter-out libc/src/dlfcn.c,$(LSRCS)) \
+	   $(wildcard libc/ldso/*.c libc/ldso/*.S)
+SOOBJS	:= $(patsubst %,$(B)/pic/%.o,$(basename $(SOSRCS)))
+
+$(B)/pic/%.o: %.c
+	@mkdir -p $(@D)
+	$(CC) $(UCFLAGS) -fPIC -c $< -o $@
+
+$(B)/pic/%.o: %.S
+	@mkdir -p $(@D)
+	$(CC) $(UCFLAGS) -fPIC -c $< -o $@
+
+$(B)/libc.so: $(SOOBJS)
+	$(LD) -shared -nostdlib -soname libc.so -Bsymbolic-functions \
+	    --hash-style=both -z max-page-size=4096 -z now --eh-frame-hdr \
+	    -e _dlstart -o $@ $^
+
 # ---------------------------------------------------------------- sysroot
 
 # Headers and libraries for building third-party software with
 # toolchain/kestrel-cc (see ports/).
 SYSROOT	:= $(B)/sysroot
 
-sysroot: $(B)/libc.a $(CRT0)
+sysroot: $(B)/libc.a $(B)/libc.so $(CRT0)
 	@mkdir -p $(SYSROOT)/usr/include $(SYSROOT)/usr/lib
 	cp -R libc/include/. $(SYSROOT)/usr/include/
 	cp -R include/abi $(SYSROOT)/usr/include/
-	cp $(B)/libc.a $(CRT0) $(SYSROOT)/usr/lib/
+	cp $(B)/libc.a $(B)/libc.so $(CRT0) $(SYSROOT)/usr/lib/
 	for lib in m pthread rt dl util termcap; do \
 		llvm-ar rcs $(SYSROOT)/usr/lib/lib$$lib.a; done
 
@@ -120,6 +141,20 @@ $(B)/root/test/bin/%: $(B)/u/tests/c/%.o $(CRT0) $(B)/libc.a
 	@mkdir -p $(@D)
 	$(LD) $(ULDFLAGS) -o $@ $(CRT0) $< $(B)/libc.a
 
+# The dynamic linking test is linked against libc.so and two libraries.
+TLIBS	:= $(B)/root/test/lib/libdyn.so $(B)/root/test/lib/libplugin.so
+SOLDFLAGS := -nostdlib -z max-page-size=4096 --hash-style=both --eh-frame-hdr
+
+$(B)/root/test/lib/%.so: $(B)/pic/tests/dyn/%.o $(B)/libc.so
+	@mkdir -p $(@D)
+	$(LD) $(SOLDFLAGS) -shared -soname $(@F) -o $@ $< $(B)/libc.so
+
+$(B)/root/test/bin/dynamic: $(B)/u/tests/c/dynamic.o $(CRT0) $(TLIBS)
+	@mkdir -p $(@D)
+	$(LD) $(SOLDFLAGS) --no-pie --dynamic-linker=/lib/ld-kestrel.so.1 \
+	    --image-base=0x08048000 -rpath /test/lib -o $@ $(CRT0) $< \
+	    $(B)/root/test/lib/libdyn.so $(B)/libc.so
+
 # ------------------------------------------------------------------ ports
 
 # Third-party software built from upstream sources (needs network access
@@ -133,9 +168,11 @@ ports: sysroot
 
 ROOTFS	:= $(shell find rootfs -type f 2>/dev/null)
 
-$(B)/initrd.tar: $(UPROGS) $(TPROGS) $(ROOTFS) $(TSCRIPTS) \
+$(B)/initrd.tar: $(UPROGS) $(TPROGS) $(ROOTFS) $(TSCRIPTS) $(B)/libc.so \
     $(wildcard $(B)/ports-root/bin/*)
-	@mkdir -p $(B)/root/test/sh
+	@mkdir -p $(B)/root/test/sh $(B)/root/lib
+	cp $(B)/libc.so $(B)/root/lib/libc.so
+	ln -sf libc.so $(B)/root/lib/ld-kestrel.so.1
 	cp -R rootfs/. $(B)/root/
 	if [ -d $(B)/ports-root ]; then cp -R $(B)/ports-root/. $(B)/root/; fi
 	ln -f $(B)/root/bin/chown $(B)/root/bin/chgrp

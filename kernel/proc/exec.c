@@ -61,9 +61,9 @@ static int as_copy_out(struct addrspace *as, uintptr_t va, const void *src,
 }
 
 static int load_segment(struct addrspace *as, struct inode *ino,
-    const struct elf32_phdr *ph)
+    const struct elf32_phdr *ph, uintptr_t bias)
 {
-	uintptr_t va = ph->p_vaddr;
+	uintptr_t va = ph->p_vaddr + bias;
 	uint32_t flags = PTE_U | ((ph->p_flags & PF_W) ? PTE_W : 0);
 	int err;
 
@@ -199,7 +199,8 @@ static int check_ehdr(const struct elf32_ehdr *eh)
 {
 	if (memcmp(eh->e_ident, ELFMAG, 4) != 0 ||
 	    eh->e_ident[4] != ELFCLASS32 || eh->e_ident[5] != ELFDATA2LSB ||
-	    eh->e_type != ET_EXEC || eh->e_machine != EM_386 ||
+	    (eh->e_type != ET_EXEC && eh->e_type != ET_DYN) ||
+	    eh->e_machine != EM_386 ||
 	    eh->e_version != EV_CURRENT ||
 	    eh->e_phentsize != sizeof(struct elf32_phdr) ||
 	    eh->e_phnum == 0 || eh->e_phnum > 64)
@@ -298,6 +299,72 @@ static char *absolute_path(const char *path)
 	return buf;
 }
 
+#define INTERP_MAX	256
+#define PIE_BASE	0x08000000u	/* where a position-independent program goes */
+
+/*
+ * Load the program interpreter (the dynamic linker) named by PT_INTERP.
+ * It must be position-independent; it goes in the highest free gap, as
+ * mmap() would place it.
+ */
+static int load_interp(struct addrspace *as, const char *path,
+    uintptr_t *entry, uintptr_t *base)
+{
+	struct inode *ino;
+	struct elf32_ehdr eh;
+	struct elf32_phdr *ph = NULL;
+	int err;
+
+	if ((err = vfs_lookup(path, LOOKUP_FOLLOW, &ino)) != 0)
+		return err;
+	if (!S_ISREG(ino->mode)) {
+		err = -EACCES;
+		goto out;
+	}
+	if ((err = inode_permission(ino, X_OK)) != 0)
+		goto out;
+	if (kernel_read(ino, &eh, sizeof(eh), 0) != sizeof(eh) ||
+	    check_ehdr(&eh) || eh.e_type != ET_DYN) {
+		err = -ELIBBAD;
+		goto out;
+	}
+	size_t phsize = eh.e_phnum * sizeof(*ph);
+	if (!(ph = kmalloc(phsize))) {
+		err = -ENOMEM;
+		goto out;
+	}
+	if (kernel_read(ino, ph, phsize, eh.e_phoff) != (ssize_t)phsize) {
+		err = -ELIBBAD;
+		goto out;
+	}
+
+	uintptr_t lo = UINTPTR_MAX, hi = 0;
+	for (unsigned i = 0; i < eh.e_phnum; i++) {
+		if (ph[i].p_type != PT_LOAD)
+			continue;
+		lo = MIN(lo, ALIGN_DOWN(ph[i].p_vaddr, PAGE_SIZE));
+		hi = MAX(hi, ph[i].p_vaddr + ph[i].p_memsz);
+	}
+	if (hi <= lo) {
+		err = -ELIBBAD;
+		goto out;
+	}
+	uintptr_t start = as_find_gap(as, ALIGN_UP(hi - lo, PAGE_SIZE));
+	if (!start) {
+		err = -ENOMEM;
+		goto out;
+	}
+	*base = start - lo;
+	for (unsigned i = 0; i < eh.e_phnum && !err; i++)
+		if (ph[i].p_type == PT_LOAD)
+			err = load_segment(as, ino, &ph[i], *base);
+	*entry = eh.e_entry + *base;
+out:
+	kfree(ph);
+	iput(ino);
+	return err;
+}
+
 /*
  * The new image has one thread.  End the others, and if the caller is not
  * the original thread, take over its pid so that the parent still knows
@@ -386,30 +453,48 @@ static int exec_file(const char *path, char *const argv[],
 	err = as_create(&nas);
 	if (err)
 		goto out;
+	uintptr_t bias = eh.e_type == ET_DYN ? PIE_BASE : 0;
+	char interp[INTERP_MAX] = "";
 	for (unsigned i = 0; i < eh.e_phnum; i++) {
 		if (ph[i].p_type == PT_INTERP) {
-			err = -ENOEXEC;	/* no dynamic linking */
-			goto out;
+			if (ph[i].p_filesz < 2 || ph[i].p_filesz > INTERP_MAX ||
+			    kernel_read(ino, interp, ph[i].p_filesz,
+			    ph[i].p_offset) != (ssize_t)ph[i].p_filesz ||
+			    interp[ph[i].p_filesz - 1] != '\0') {
+				err = -ENOEXEC;
+				goto out;
+			}
+			continue;
 		}
 		if (ph[i].p_type != PT_LOAD)
 			continue;
-		err = load_segment(&nas, ino, &ph[i]);
+		err = load_segment(&nas, ino, &ph[i], bias);
 		if (err)
 			goto out;
-		brk = MAX(brk, ph[i].p_vaddr + ph[i].p_memsz);
+		brk = MAX(brk, ph[i].p_vaddr + bias + ph[i].p_memsz);
 	}
-	if (eh.e_entry < USER_BASE || eh.e_entry >= USER_TOP) {
+	if (eh.e_entry + bias < USER_BASE || eh.e_entry + bias >= USER_TOP) {
 		err = -ENOEXEC;
 		goto out;
 	}
-	struct aux_info ai = { .entry = eh.e_entry, .phnum = eh.e_phnum };
+	struct aux_info ai = { .entry = eh.e_entry + bias, .phnum = eh.e_phnum };
 	for (unsigned i = 0; i < eh.e_phnum; i++) {
 		if (ph[i].p_type == PT_PHDR)
-			ai.phdr = ph[i].p_vaddr;
+			ai.phdr = ph[i].p_vaddr + bias;
 		else if (!ai.phdr && ph[i].p_type == PT_LOAD &&
 		    eh.e_phoff >= ph[i].p_offset &&
 		    eh.e_phoff + phsize <= ph[i].p_offset + ph[i].p_filesz)
-			ai.phdr = ph[i].p_vaddr + (eh.e_phoff - ph[i].p_offset);
+			ai.phdr = ph[i].p_vaddr + bias +
+			    (eh.e_phoff - ph[i].p_offset);
+	}
+	uintptr_t start_eip = ai.entry;
+	if (interp[0]) {
+		/* The interpreter starts first and finds the program in auxv. */
+		nas.brk = ALIGN_UP(brk, PAGE_SIZE);	/* keep it clear of the heap */
+		err = load_interp(&nas, interp, &start_eip, &ai.base);
+		nas.brk = 0;
+		if (err)
+			goto out;
 	}
 	err = build_stack(&nas, argv, envp, &ai, &sp);
 	if (err)
@@ -449,7 +534,7 @@ static int exec_file(const char *path, char *const argv[],
 	struct trapframe *tf = p->tf;
 	tf->edi = tf->esi = tf->ebp = 0;
 	tf->ebx = tf->edx = tf->ecx = tf->eax = 0;
-	tf->eip = eh.e_entry;
+	tf->eip = start_eip;
 	tf->esp = sp;
 	tf->gs = SEL(SEG_UDATA, DPL_USER);
 	tf->eflags = EFLAGS_IF | 0x2;

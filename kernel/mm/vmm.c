@@ -470,7 +470,7 @@ static bool range_free(struct addrspace *as, uintptr_t start, uintptr_t end)
 }
 
 /* The highest gap of len bytes below MMAP_TOP, above the heap. */
-static uintptr_t find_gap(struct addrspace *as, size_t len)
+uintptr_t as_find_gap(struct addrspace *as, size_t len)
 {
 	uintptr_t floor = ALIGN_UP(as->brk, PAGE_SIZE);
 	uintptr_t top = MMAP_TOP;
@@ -515,7 +515,7 @@ int as_map_area(struct addrspace *as, uintptr_t *addr, size_t len,
 			return err;
 	} else if (!start || (start & (PAGE_SIZE - 1)) ||
 	    !range_free(as, start, start + len)) {
-		if (!(start = find_gap(as, len)))
+		if (!(start = as_find_gap(as, len)))
 			return -ENOMEM;
 	}
 

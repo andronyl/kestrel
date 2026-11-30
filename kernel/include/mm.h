@@ -125,6 +125,7 @@ pte_t *as_walk(struct addrspace *as, uintptr_t va, bool create);
 int as_fault(struct addrspace *as, uintptr_t va, bool write);
 int as_set_brk(struct addrspace *as, uintptr_t newbrk);
 struct vm_area *as_find_area(struct addrspace *as, uintptr_t va);
+uintptr_t as_find_gap(struct addrspace *as, size_t len);
 int as_map_area(struct addrspace *as, uintptr_t *addr, size_t len,
     unsigned flags, bool fixed, struct inode *ino, uint32_t pgoff,
     uintptr_t phys);

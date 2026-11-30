@@ -124,3 +124,16 @@ __thread_spawn:
 1:	popl	%ebx
 	ret
 	.size	__thread_spawn, . - __thread_spawn
+
+/*
+ * void *___tls_get_addr(struct tls_index *ti)  -- argument in %eax
+ * The i386 GNU TLS dialect's entry point, used by general-dynamic code.
+ */
+	.globl	___tls_get_addr
+	.type	___tls_get_addr, @function
+___tls_get_addr:
+	pushl	%eax
+	call	__tls_get_addr
+	addl	$4, %esp
+	ret
+	.size	___tls_get_addr, . - ___tls_get_addr

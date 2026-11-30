@@ -268,6 +268,36 @@ The `*at()` calls set a per-process base directory (two for `renameat`
 and `linkat`) that relative path resolution starts from, then run the
 ordinary call, so they share all of its code.
 
+## Dynamic linking
+
+`libc.so` is both the C library and the dynamic linker:
+`/lib/ld-kestrel.so.1`, the interpreter that dynamically linked programs
+name, is a link to it. `execve` loads the program, then the interpreter
+in the highest free gap, and starts the interpreter with the program's
+details in the auxiliary vector (`AT_PHDR`, `AT_ENTRY`, `AT_BASE`).
+
+`libc/ldso/dynlink.c` starts in three stages. `_dlstart` finds `_DYNAMIC`
+by PC-relative addressing and `__dls1` applies libc.so's relative
+relocations without touching any global data. `__dls2` binds libc.so's
+remaining relocations against itself, after which the rest of libc
+works. Then it loads the program's libraries breadth-first (searching
+`LD_LIBRARY_PATH`, `DT_RPATH`/`DT_RUNPATH` with `$ORIGIN`, then `/lib` and
+`/usr/lib`), mapping each with `mmap`. It lays out static TLS for every
+module present at start-up, relocates the libraries and the program with
+the program first in the search order, and rebinds libc.so's data
+references, so that a libc variable the program copied with
+`R_386_COPY` (such as `environ`) is the one libc itself uses. Then it runs
+constructors, dependencies first, and jumps to the program. Binding is
+immediate (no lazy PLT resolution). libc.so is linked with
+`-Bsymbolic-functions`: its functions cannot be interposed.
+
+`dlopen` loads more libraries the same way; their TLS blocks are made on
+first use in each thread (`__tls_get_addr`), so initial-exec TLS in a
+library loaded at run time is rejected. `dlclose` never unloads.
+
+The base system (`/bin`, `/sbin`) is linked statically, so it works even
+without `/lib`. Ports are linked dynamically by default.
+
 ## Ports
 
 Third-party software is cross-compiled against `build/sysroot`, which

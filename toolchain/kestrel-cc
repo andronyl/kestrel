@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # kestrel-cc: a C compiler driver for Kestrel, for building third-party
-# software.  It runs clang against the Kestrel sysroot and links static
-# executables with lld, so it can be given to configure scripts and CMake
-# as CC.
+# software.  It runs clang against the Kestrel sysroot and links with lld,
+# so it can be given to configure scripts, Meson and CMake as CC.
+#
+# Programs are linked dynamically against libc.so (whose dynamic linker
+# is /lib/ld-kestrel.so.1) unless -static is given or KESTREL_STATIC=1;
+# -shared builds a shared library.
 #
 # The sysroot is found next to this script (../build/sysroot) unless
 # KESTREL_SYSROOT says otherwise.
@@ -12,35 +15,58 @@
 here=$(cd "$(dirname "$0")" && pwd)
 sysroot=${KESTREL_SYSROOT:-$here/../build/sysroot}
 resource=$(clang -print-resource-dir)
+driver=${KESTREL_DRIVER:-clang}
 
-link=yes
+mode=exe
+static=${KESTREL_STATIC:-0}
 for arg in "$@"; do
 	case $arg in
-	-c|-S|-E|-M|-MM) link=no ;;
-	-shared)
-		echo "kestrel-cc: shared libraries are not supported" >&2
-		exit 1 ;;
+	-c|-S|-E|-M|-MM) mode=compile ;;
+	-shared) [ $mode = compile ] || mode=shared ;;
+	-static) static=1 ;;
 	esac
 done
+[ -f "$sysroot/usr/lib/libc.so" ] || static=1
 
 # Our headers come first; the compiler's own (float.h, stdatomic.h, ...)
 # fill in what libc does not provide.
-cflags="--target=i686-unknown-none-elf -march=i686 -fno-pic -fno-pie
+cflags="--target=i686-unknown-none-elf -march=i686 -fno-pie
 	-fno-stack-protector -D__kestrel__ -nostdinc
 	-isystem $sysroot/usr/include -isystem $resource/include"
+case $driver in
+*++) cflags="$cflags -isystem $sysroot/usr/include/c++/v1" ;;
+esac
 
-# Drop options that make no sense here.
+# Everything is in libc: -lm, -lpthread and friends add nothing.
 filtered=
 for arg in "$@"; do
 	case $arg in
-	-pthread|-rdynamic|-Wl,--export-dynamic|-ldl|-lpthread|-lrt|-lm) ;;
-	*) filtered="$filtered $(printf '%s' "$arg" | sed "s/'/'\\\\''/g; s/^/'/; s/\$/'/")" ;;
+	-pthread|-ldl|-lpthread|-lrt|-lm|-static) continue ;;
+	-rdynamic)
+		[ $static = 1 ] && continue
+		arg=-Wl,--export-dynamic ;;
+	-Wl,--export-dynamic|-Wl,-E)
+		[ $static = 1 ] && continue ;;
 	esac
+	filtered="$filtered $(printf '%s' "$arg" | sed "s/'/'\\\\''/g; s/^/'/; s/\$/'/")"
 done
 
-if [ $link = no ]; then
-	eval exec clang $cflags "$filtered"
+ldflags="-fuse-ld=lld -nostdlib -Wl,-z,max-page-size=4096 -Wl,--eh-frame-hdr
+	-Wl,--hash-style=both"
+
+case $mode in
+compile)
+	eval exec $driver $cflags "$filtered" ;;
+shared)
+	eval exec $driver $cflags $ldflags -shared "$filtered" \
+	    -L"$sysroot/usr/lib" -lc ;;
+esac
+if [ $static = 1 ]; then
+	eval exec $driver $cflags $ldflags -static \
+	    -Wl,--image-base=0x08048000 \
+	    "$sysroot/usr/lib/crt0.o" "$filtered" \
+	    -L"$sysroot/usr/lib" -Wl,-Bstatic -lc
 fi
-eval exec clang $cflags -fuse-ld=lld -nostdlib -static \
-	-Wl,-z,max-page-size=4096 -Wl,--image-base=0x08048000 -Wl,--eh-frame-hdr \
-	"$sysroot/usr/lib/crt0.o" "$filtered" -L"$sysroot/usr/lib" -lc
+eval exec $driver $cflags $ldflags -Wl,--no-pie \
+    -Wl,--dynamic-linker=/lib/ld-kestrel.so.1 -Wl,--image-base=0x08048000 \
+    "$sysroot/usr/lib/crt0.o" "$filtered" -L"$sysroot/usr/lib" -lc

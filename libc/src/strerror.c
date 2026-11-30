@@ -54,6 +54,7 @@ static const char *const errors[] = {
 	[ECONNREFUSED]	= "Connection refused",
 	[ENOTSOCK]	= "Socket operation on non-socket",
 	[EPROTOTYPE]	= "Protocol wrong type for socket",
+	[ELIBBAD]	= "Accessing a corrupted shared library",
 	[EPROTONOSUPPORT] = "Protocol not supported",
 	[EISCONN]	= "Transport endpoint is already connected",
 	[ENOTCONN]	= "Transport endpoint is not connected",

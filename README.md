@@ -89,6 +89,9 @@ The kernel is a Multiboot ELF, so other Multiboot loaders work too. Pass
 - Threads: POSIX threads on kernel threads, with thread-local storage
   (`__thread`) and futex-based mutexes, condition variables, read-write
   locks, barriers and semaphores
+- Shared libraries: `libc.so` is also the dynamic linker
+  (`/lib/ld-kestrel.so.1`), with `dlopen`, `dlsym`, `dladdr`,
+  `dl_iterate_phdr`, and thread-local storage in libraries
 - Unix domain sockets, with descriptor passing and peer credentials
 - Pseudo-terminals (`/dev/ptmx`, `/dev/pts`) and POSIX shared memory
 - `mmap`, `munmap` and `mprotect`: anonymous and file mappings, shared
@@ -144,7 +147,8 @@ the test suite checks behaviour against it, but a lot does not exist yet:
 - **No `aio` or message queues.** Thread cancellation is acted on only at
   `pthread_testcancel()`: system calls are not cancellation points.
 - **One CPU. Two locales**, POSIX and C.UTF-8.
-- **Static linking only.**
+- **No lazy binding or unloading.** The dynamic linker binds every symbol
+  at start-up, and `dlclose()` leaves libraries loaded.
 - **Missing utilities**, including `vi`, `make`, `od`, `tar`, `more` and
   `man`.
 
