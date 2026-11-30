@@ -134,7 +134,7 @@ static int b_exit(int argc, char **argv)
 	sh_exit(n < 0 ? 2 : n & 0xff);
 }
 
-static char *read_file(const char *path)
+char *read_script(const char *path)
 {
 	int fd = open(path, O_RDONLY | O_CLOEXEC);
 	size_t len = 0, cap = 4096;
@@ -156,11 +156,6 @@ static char *read_file(const char *path)
 	close(fd);
 	buf[len] = '\0';
 	return buf;
-}
-
-char *read_script(const char *path)
-{
-	return read_file(path);
 }
 
 static int dot_depth;
@@ -198,7 +193,7 @@ static int b_dot(int argc, char **argv)
 		if (!file)
 			file = argv[1];
 	}
-	src = read_file(file);
+	src = read_script(file);
 	if (!src) {
 		sh_error(".: %s: %s", argv[1], strerror(errno));
 		if (!opt_interactive)
@@ -206,7 +201,7 @@ static int b_dot(int argc, char **argv)
 		return 1;
 	}
 	dot_depth++;
-	status = exec_string(src, argv[1]);
+	status = exec_string(src);
 	dot_depth--;
 	if (returning && func_depth == 0) {
 		returning = false;
@@ -230,7 +225,7 @@ static int b_eval(int argc, char **argv)
 			strcat(src, " ");
 		strcat(src, argv[i]);
 	}
-	int status = exec_string(src, "eval");
+	int status = exec_string(src);
 	free(src);
 	return status;
 }
@@ -449,7 +444,7 @@ void run_traps(void)
 		if (!traps[sig] || !*traps[sig])
 			continue;
 		int saved = last_status;
-		exec_string(traps[sig], "trap");
+		exec_string(traps[sig]);
 		last_status = saved;
 	}
 }

@@ -581,7 +581,7 @@ char *command_output(const char *cmd)
 		opt_interactive = false;
 		job_control = false;
 		reset_child_signals();
-		exec_string(cmd, NULL);
+		exec_string(cmd);
 		sh_exit(last_status);
 	}
 	close(fds[1]);

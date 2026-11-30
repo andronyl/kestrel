@@ -127,6 +127,7 @@ static _Noreturn void repl(void)
 			prompt(len ? "PS2" : "PS1");
 		}
 		got_sigint = 0;
+		size_t line_start = len;
 		if (!read_input_line(&buf, &len, &cap)) {
 			if (got_sigint) {
 				fputc('\n', stderr);
@@ -151,7 +152,7 @@ static _Noreturn void repl(void)
 			sh_exit(last_status);
 		}
 		if (opt_verbose)
-			fputs(buf + (len - strlen(buf + 0)), stderr);
+			fputs(buf + line_start, stderr);
 
 		struct parser *p = parser_new(buf);
 		struct node *n;
@@ -189,7 +190,7 @@ static void run_profile(const char *path)
 		return;
 	char *src = read_script(path);
 	if (src) {
-		exec_string(src, path);
+		exec_string(src);
 		free(src);
 	}
 }
@@ -295,7 +296,7 @@ int main(int argc, char **argv)
 	}
 
 	if (command) {
-		exec_string(command, "-c");
+		exec_string(command);
 		sh_exit(last_status);
 	}
 	if (arg0 != argv[0] && !from_stdin) {
@@ -304,7 +305,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "sh: %s: %s\n", arg0, strerror(errno));
 			exit(errno == ENOENT ? 127 : 126);
 		}
-		exec_string(src, arg0);
+		exec_string(src);
 		sh_exit(last_status);
 	}
 	repl();

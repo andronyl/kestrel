@@ -1,0 +1,137 @@
+# Kestrel
+
+Kestrel is a small Unix-like operating system for 32-bit x86, written from
+scratch: a kernel, a C library, a POSIX shell and the core utilities. None of
+the code comes from another system. The build needs clang and lld, and takes
+nothing from the host beyond the compiler's freestanding headers
+(`stdint.h`, `stdarg.h`).
+
+It aims at the POSIX.1-2017 programming model: `fork`/`exec`/`wait`, process
+groups and sessions, POSIX signals, a hierarchical file system with
+permissions, pipes and FIFOs, and terminals with termios and job control. A
+shell script written for POSIX `sh`, using the utilities listed below, should
+run unchanged.
+
+![Kestrel booted in QEMU](docs/screenshot.png)
+
+## Building and running
+
+You need clang, lld (`ld.lld`, `llvm-ar`), GNU make, GNU tar and
+`qemu-system-i386`. On Debian or Ubuntu:
+
+    apt install clang lld llvm make tar qemu-system-x86
+
+Then:
+
+    make            # kernel, libc, userland and the initrd
+    make run        # boot on the serial console in this terminal
+    make run-vga    # boot in a QEMU window (keyboard and VGA text mode)
+    make test       # boot and run the system test suite
+
+`make run` puts the console on your terminal. Exit QEMU with `Ctrl-A x`.
+
+The kernel is a Multiboot ELF, so any Multiboot loader such as GRUB can boot
+it on real hardware or another emulator. Pass `build/initrd.tar` as the
+first module. The kernel command line accepts `init=/path/to/program`.
+
+## What is in it
+
+**Kernel** (`kernel/`)
+
+- Higher-half i386 kernel with 4 KiB paging and all physical memory
+  mapped at `0xC0000000`
+- Processes with per-process address spaces: copy-on-write `fork`,
+  demand-zero heap and stack, ELF `execve` and `#!` scripts
+- Round-robin preemptive scheduling of user processes. The kernel itself
+  is not preemptible.
+- POSIX signals: `sigaction`, masks, `sigsuspend`, user handlers with a
+  `sigreturn` trampoline, `SA_RESTART`, stop/continue, and `SIGCHLD`
+  semantics including `SA_NOCLDSTOP` and `SA_NOCLDWAIT`
+- Process groups, sessions and controlling terminals; `SIGTTIN` and
+  `SIGTTOU` for background jobs
+- Users and groups with real, effective and saved IDs, and permission
+  checks throughout the VFS
+- A VFS with mount points, hard and symbolic links, and atomic `rename`.
+  The root is a tmpfs populated at boot from a ustar archive. Also devfs
+  (`/dev`) and procfs (`/proc`).
+- Pipes and named FIFOs with `PIPE_BUF` atomicity
+- A termios line discipline: canonical editing (erase, word-erase,
+  kill, EOF), echo, `VMIN`/`VTIME`, and `^C`/`^\`/`^Z` signals
+- Drivers for VGA text mode with ANSI escapes, the PS/2 keyboard,
+  the 16550 UART, the 8254 timer and the CMOS clock
+- 64 system calls; [docs/design.md](docs/design.md) lists them
+
+**C library** (`libc/`): stdio, a `printf`/`scanf` family including
+floating point, `malloc`, strings, `stdlib`, wrappers for every system
+call, signals, `setjmp`/`sigsetjmp`, dirent, termios, time and
+`strftime`, `getopt`, passwd/group lookup, `fnmatch`, and POSIX regular
+expressions (`regcomp`/`regexec`, basic and extended).
+
+**Shell** (`user/sh/`): the full grammar of XCU 2.10, including
+here-documents, functions, `case`, and all loop forms. Word expansion
+covers parameter expansion (including the `%`/`#` pattern forms), command
+substitution, arithmetic, field splitting and pathname expansion. It also
+has traps, `set -eux`, `getopts`, `read`, and job control (`jobs`, `fg`,
+`bg`, `wait`, `kill %n`).
+
+**Utilities** (`user/bin/`): `basename cat chmod clear cmp cp cut date
+dirname echo env expr false find grep head id kill ln ls mkdir mv printf ps
+pwd rm rmdir sed sleep sort stty tail tee test [ touch tr true uname uniq
+wc xargs yes`, and `init`.
+
+## How POSIX-compliant is it?
+
+Kestrel has not been certified and does not claim to conform. Full
+conformance means the whole of POSIX.1: well over a thousand interfaces,
+plus some 160 utilities. What exists is implemented to the standard, and
+the test suite checks behaviour against it, but a lot does not exist yet:
+
+- **No threads.** There is no `pthread_*`, so each process is single
+  threaded.
+- **No `mmap`.** Memory comes from `brk`, and shared memory is unsupported.
+- **No `poll`/`select`, sockets or networking.**
+- **No persistent storage.** There are no disk drivers. Everything lives in
+  RAM and is rebuilt from the initrd at each boot.
+- **No file locking, `aio`, or message queues and semaphores.**
+- **One CPU, one locale (POSIX), no wide characters.**
+- **Static linking only.**
+- **Missing utilities**, including `awk`, `vi`, `diff`, `make`, `od`, `tar`,
+  `more` and `man`.
+
+The regex engine finds the leftmost match, but among matches starting at
+the same place it prefers the one a backtracking engine finds rather than
+the POSIX longest one. This changes what subexpressions capture, never
+whether a line matches.
+
+## Tests
+
+`make test` runs [tools/systest.py](tools/systest.py). It boots the
+system in QEMU and types at the shell to check line editing, `^C`, `^Z`,
+`fg`, `bg` and `SIGTTIN`. It then runs `/test/run` inside the system, which
+executes:
+
+- C programs in [tests/c](tests/c) covering processes and copy-on-write,
+  signals, the file system and permissions, pipes and FIFOs, and libc
+- Shell scripts in [tests/sh](tests/sh) covering the shell language and
+  every utility
+
+The suite currently makes 393 checks, and all of them pass. The console
+log is saved to `build/systest.log`.
+
+## Layout
+
+    include/abi/     types, constants and structures shared by kernel and libc
+    kernel/          the kernel (arch/i386, mm, proc, fs, dev, sys, lib)
+    libc/            the C library (include/, src/, crt/)
+    common/          code built into both (64-bit division helpers)
+    user/sh/         the shell
+    user/bin/        utilities, one file each
+    user/sbin/       init
+    rootfs/          files copied into the root file system
+    tests/           test programs and scripts
+    tools/           the QEMU test harness
+    docs/            design notes
+
+## License
+
+BSD 2-Clause; see [LICENSE](LICENSE).

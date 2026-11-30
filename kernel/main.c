@@ -53,8 +53,7 @@ static void mount_initial_fs(struct multiboot_info *mbi)
 	if (!(mbi->flags & MB_INFO_MODS) || mbi->mods_count == 0)
 		panic("no initrd: boot with an initrd module");
 	struct multiboot_module *mod = P2V(mbi->mods_addr);
-	initrd_unpack(vfs_root, P2V(mod->mod_start),
-	    mod->mod_end - mod->mod_start);
+	initrd_unpack(P2V(mod->mod_start), mod->mod_end - mod->mod_start);
 	pmm_release(mod->mod_start, mod->mod_end);
 
 	vfs_mknod("/dev", S_IFDIR | 0755, 0);

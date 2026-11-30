@@ -146,7 +146,7 @@ bool arith_eval(const char *expr, long *result);
 #define X_ASYNC		0x2
 
 int exec_node(struct node *n, int flags);
-int exec_string(const char *src, const char *name);
+int exec_string(const char *src);
 /* File descriptors displaced by redirections, for restoring afterwards. */
 #define FDSAVE_MAX	16
 struct fdsave {

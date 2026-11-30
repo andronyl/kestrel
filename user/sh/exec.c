@@ -810,12 +810,11 @@ int exec_node(struct node *n, int flags)
 }
 
 /* Parse and run every command in src (for -c, eval, "." and traps). */
-int exec_string(const char *src, const char *name)
+int exec_string(const char *src)
 {
 	struct parser *p = parser_new(src);
 	struct node *n;
 	int status = 0;
-	(void)name;
 
 	for (;;) {
 		enum parse_status st = parse_command(p, &n);
@@ -848,7 +847,7 @@ _Noreturn void sh_exit(int status)
 		char *action = traps[0];
 		traps[0] = NULL;
 		last_status = status;
-		exec_string(action, "trap");
+		exec_string(action);
 	}
 	fflush(NULL);
 	exit(status);

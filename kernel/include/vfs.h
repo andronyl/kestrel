@@ -147,7 +147,7 @@ const struct file_ops *chrdev_fops(dev_t rdev);
 struct inode *procfs_create_root(void);
 
 /* initrd.c */
-void initrd_unpack(struct inode *root, const void *data, size_t size);
+void initrd_unpack(const void *data, size_t size);
 
 /* pipe.c */
 int pipe_create(struct file **rd, struct file **wr);

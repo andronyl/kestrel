@@ -100,13 +100,12 @@ static int extract_file(const char *path, mode_t mode, const void *data,
 	return n < 0 ? n : 0;
 }
 
-void initrd_unpack(struct inode *root, const void *data, size_t size)
+void initrd_unpack(const void *data, size_t size)
 {
 	const char *p = data;
 	const char *end = p + size;
 	char *path = kmalloc(PATH_MAX);
 	unsigned files = 0;
-	(void)root;
 
 	if (!path)
 		panic("initrd: out of memory");

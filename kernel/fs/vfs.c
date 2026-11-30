@@ -9,6 +9,7 @@
  * which the caller must iput().
  */
 #include <proc.h>
+#include <sys.h>
 #include <vfs.h>
 
 struct inode *vfs_root;
@@ -28,7 +29,6 @@ static struct inode *cwd(void)
 
 void vfs_now(struct __k_timespec *ts)
 {
-	extern void clock_realtime(struct __k_timespec *ts);
 	clock_realtime(ts);
 }
 

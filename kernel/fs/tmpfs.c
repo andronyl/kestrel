@@ -296,8 +296,6 @@ static int tmpfs_rename(struct inode *odir, const char *oname, size_t olen,
 			return err;
 	}
 
-	/* add_entry() may have appended to the same list; re-find src. */
-	find(odir, oname, olen, &olink);
 	remove_entry(odir, olink);
 
 	if (S_ISDIR(ino->mode) && odir != ndir) {

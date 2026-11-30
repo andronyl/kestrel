@@ -32,7 +32,8 @@ KCFLAGS	:= $(COMMON) -mno-sse -mno-mmx -mno-80387 -nostdinc \
 KLDFLAGS := -T kernel/kernel.ld -nostdlib --no-pie -z max-page-size=4096
 
 UCFLAGS	:= $(COMMON) -mno-sse -mno-mmx -nostdinc -Ilibc/include -Iinclude
-ULDFLAGS := -T user/user.ld -nostdlib --no-pie -static -z max-page-size=4096
+ULDFLAGS := -T user/user.ld -nostdlib --no-pie -static -z max-page-size=4096 \
+	    --strip-debug
 
 # ----------------------------------------------------------------- kernel
 
