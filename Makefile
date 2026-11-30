@@ -32,7 +32,8 @@ KCFLAGS	:= $(COMMON) -mno-sse -mno-mmx -mno-80387 -nostdinc \
 	   -Iinclude -Ikernel/include
 KLDFLAGS := -T kernel/kernel.ld -nostdlib --no-pie -z max-page-size=4096
 
-UCFLAGS	:= $(COMMON) -mno-sse -mno-mmx -nostdinc -Ilibc/include -Iinclude
+UCFLAGS	:= $(COMMON) -mno-sse -mno-mmx -nostdinc -Ilibc/include -Iinclude \
+	   -isystem $(shell $(CC) -print-resource-dir)/include
 ULDFLAGS := -T user/user.ld -nostdlib --no-pie -static -z max-page-size=4096 \
 	    --strip-debug
 
@@ -71,6 +72,20 @@ $(B)/libc.a: $(LOBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 
+# ---------------------------------------------------------------- sysroot
+
+# Headers and libraries for building third-party software with
+# toolchain/kestrel-cc (see ports/).
+SYSROOT	:= $(B)/sysroot
+
+sysroot: $(B)/libc.a $(CRT0)
+	@mkdir -p $(SYSROOT)/usr/include $(SYSROOT)/usr/lib
+	cp -R libc/include/. $(SYSROOT)/usr/include/
+	cp -R include/abi $(SYSROOT)/usr/include/
+	cp $(B)/libc.a $(CRT0) user/user.ld $(SYSROOT)/usr/lib/
+	for lib in m pthread rt dl util termcap; do \
+		llvm-ar rcs $(SYSROOT)/usr/lib/lib$$lib.a; done
+
 # --------------------------------------------------------------- userland
 
 # Each user/bin/NAME.c and user/sbin/NAME.c becomes one program.
@@ -104,13 +119,25 @@ $(B)/root/test/bin/%: $(B)/u/tests/c/%.o $(CRT0) $(B)/libc.a user/user.ld
 	@mkdir -p $(@D)
 	$(LD) $(ULDFLAGS) -o $@ $(CRT0) $< $(B)/libc.a
 
+# ------------------------------------------------------------------ ports
+
+# Third-party software built from upstream sources (needs network access
+# the first time, to fetch them).  See ports/README.md.
+PORTS	:= awk zsh yyjson fastfetch
+
+ports: sysroot
+	for p in $(PORTS); do sh ports/lib.sh ports/$$p || exit 1; done
+
 # ----------------------------------------------------------------- initrd
 
 ROOTFS	:= $(shell find rootfs -type f 2>/dev/null)
 
-$(B)/initrd.tar: $(UPROGS) $(TPROGS) $(ROOTFS) $(TSCRIPTS)
+$(B)/initrd.tar: $(UPROGS) $(TPROGS) $(ROOTFS) $(TSCRIPTS) \
+    $(wildcard $(B)/ports-root/bin/*)
 	@mkdir -p $(B)/root/test/sh
 	cp -R rootfs/. $(B)/root/
+	if [ -d $(B)/ports-root ]; then cp -R $(B)/ports-root/. $(B)/root/; fi
+	ln -f $(B)/root/bin/chown $(B)/root/bin/chgrp
 	cp tests/sh/run tests/sh/lib.sh $(B)/root/test/
 	cp $(filter-out %/run %/lib.sh,$(TSCRIPTS)) $(B)/root/test/sh/
 	tar --format=ustar --owner=0 --group=0 --numeric-owner \
@@ -150,8 +177,8 @@ test: all
 clean:
 	rm -rf $(B)
 
-.PHONY: all iso run run-iso run-vga test clean
+.PHONY: all iso ports sysroot run run-iso run-vga test clean
 .DEFAULT_GOAL := all
 .SECONDARY:
 
--include $(shell find $(B) -name '*.d' 2>/dev/null)
+-include $(shell find $(B)/k $(B)/u -name '*.d' 2>/dev/null)

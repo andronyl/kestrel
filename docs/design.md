@@ -121,8 +121,23 @@ crosses mount points in both directions via `inode->mounted` and
 | File system | Purpose |
 |---|---|
 | tmpfs (`fs/tmpfs.c`) | The root. Files are heap buffers; directories are linked lists. |
-| devfs (`fs/devfs.c`) | `/dev`: `null`, `zero`, `full`, `random`, `urandom`, `tty`, `console`. |
-| procfs (`fs/procfs.c`) | `/proc`: `uptime`, `meminfo`, `self`, and `<pid>/stat`. |
+| devfs (`fs/devfs.c`) | `/dev`: `null`, `zero`, `full`, `random`, `urandom`, `tty`, `console`, and `fd` (a link to `/proc/self/fd`). |
+| procfs (`fs/procfs.c`) | `/proc`: `uptime`, `meminfo`, `mounts`, `self`, and per process `stat`, `exe` and `fd/`. |
+
+Opening `/proc/<pid>/fd/<n>` does not open the file again: the inode's
+`open_existing` operation returns another reference to the same open
+file, so the offset and status flags are shared, as with `dup`.
+
+Record locks (`fs/lock.c`) hang off the inode as a list of byte ranges,
+each owned by a process. Setting a lock carves the owner's existing ranges
+so that a process never holds overlapping locks, and `F_SETLKW` sleeps on
+the inode until a conflicting lock goes. A process's locks on a file are
+dropped when it closes any descriptor for that file, as POSIX requires.
+
+`poll` and `select` scan the descriptors with interrupts off and, if
+nothing is ready, sleep on a single global channel that every `wakeup()`
+also signals. This wakes pollers more often than needed, but means a
+driver needs no knowledge of who is polling it.
 | pipes (`fs/pipe.c`) | Anonymous pipes, and FIFOs created with `mkfifo`. |
 
 ## Terminals
@@ -152,13 +167,34 @@ negated errno values. The numbers are in `include/abi/syscall.h`.
 | | |
 |---|---|
 | Processes | `exit fork execve waitpid getpid getppid brk times uname sched_yield` |
-| Identity | `getuid geteuid getgid getegid setuid setgid` |
+| Limits | `getrlimit setrlimit getrusage` |
+| Identity | `getuid geteuid getgid getegid setuid setgid setreuid setregid` |
 | Jobs | `setpgid getpgid setsid getsid` |
 | Signals | `kill sigaction sigprocmask sigpending sigsuspend sigreturn pause alarm` |
 | Time | `nanosleep clock_gettime` |
-| Files | `open close read write lseek dup dup2 pipe fcntl ioctl ftruncate truncate` |
+| Files | `open close read write lseek dup dup2 pipe fcntl ioctl ftruncate truncate poll statvfs fstatvfs` |
 | Metadata | `stat lstat fstat chmod fchmod chown fchown utimens access umask` |
 | Namespace | `mkdir rmdir mknod unlink link symlink readlink rename getdents chdir fchdir getcwd` |
+| Relative | `openat fstatat faccessat mkdirat mknodat unlinkat renameat linkat symlinkat readlinkat fchmodat fchownat utimensat` |
+
+The `*at()` calls set a per-process base directory (two for `renameat`
+and `linkat`) that relative path resolution starts from, then run the
+ordinary call, so they share all of its code.
+
+## Ports
+
+Third-party software is cross-compiled against `build/sysroot`, which
+`make sysroot` fills with the libc headers and archive. `toolchain/kestrel-cc`
+wraps clang with the target, the sysroot and the static link line, and
+drops flags that make no sense here (`-pthread`, `-ldl`, `-rdynamic`).
+Empty `libm.a`, `libpthread.a` and similar archives exist so that link
+lines written for other systems still work: everything is in `libc.a`.
+
+`ports/lib.sh` runs one port: fetch, verify the checksum, unpack, apply
+`patches/*.patch`, then the port's own `build` and `install` functions.
+Programs are installed into `build/ports-root`, which the initrd
+includes. Libraries that only other ports need (`BUILD_ONLY=yes`) go into
+the sysroot instead.
 
 ## Testing
 

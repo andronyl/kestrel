@@ -2,9 +2,13 @@
 
 Kestrel is a small Unix-like operating system for 32-bit x86, written from
 scratch: a kernel, a C library, a POSIX shell and the core utilities. None of
-the code comes from another system. The build needs clang and lld, and takes
+that code comes from another system. The build needs clang and lld, and takes
 nothing from the host beyond the compiler's freestanding headers
 (`stdint.h`, `stdarg.h`).
+
+Third-party programs are built separately, from their unmodified upstream
+sources plus small patches, by the ports in [ports/](ports): currently
+zsh (the default login shell), fastfetch and awk.
 
 It aims at the POSIX.1-2017 programming model: `fork`/`exec`/`wait`, process
 groups and sessions, POSIX signals, a hierarchical file system with
@@ -27,6 +31,8 @@ Then:
     make run        # boot on the serial console in this terminal
     make run-vga    # boot in a QEMU window (keyboard and VGA text mode)
     make test       # boot and run the system test suite
+    make ports      # fetch and build zsh, fastfetch, awk (needs network,
+                    # cmake, ninja and bison)
 
 `make run` puts the console on your terminal. Exit QEMU with `Ctrl-A x`.
 
@@ -72,17 +78,22 @@ The kernel is a Multiboot ELF, so other Multiboot loaders work too. Pass
   The root is a tmpfs populated at boot from a ustar archive. Also devfs
   (`/dev`) and procfs (`/proc`).
 - Pipes and named FIFOs with `PIPE_BUF` atomicity
+- `poll`/`select`, POSIX record locks (`fcntl` `F_SETLK`), resource
+  limits, `statvfs`, and the `*at()` family of path calls
+- `/proc/<pid>/fd` and `/dev/fd`, and `/proc/<pid>/exe`
 - A termios line discipline: canonical editing (erase, word-erase,
   kill, EOF), echo, `VMIN`/`VTIME`, and `^C`/`^\`/`^Z` signals
 - Drivers for VGA text mode with ANSI escapes, the PS/2 keyboard,
   the 16550 UART, the 8254 timer and the CMOS clock
-- 64 system calls; [docs/design.md](docs/design.md) lists them
+- 86 system calls; [docs/design.md](docs/design.md) lists them
 
 **C library** (`libc/`): stdio, a `printf`/`scanf` family including
 floating point, `malloc`, strings, `stdlib`, wrappers for every system
 call, signals, `setjmp`/`sigsetjmp`, dirent, termios, time and
-`strftime`, `getopt`, passwd/group lookup, `fnmatch`, and POSIX regular
-expressions (`regcomp`/`regexec`, basic and extended).
+`strftime`, `getopt`, passwd/group lookup, `fnmatch`, POSIX regular
+expressions (`regcomp`/`regexec`, basic and extended), `posix_spawn`, a
+libm on the x87 FPU, termcap, the C and C.UTF-8 locales with wide
+characters, and address conversion (`inet_pton`/`inet_ntop`).
 
 **Shell** (`user/sh/`): the full grammar of XCU 2.10, including
 here-documents, functions, `case`, and all loop forms. Word expansion
@@ -91,10 +102,24 @@ substitution, arithmetic, field splitting and pathname expansion. It also
 has traps, `set -eux`, `getopts`, `read`, and job control (`jobs`, `fg`,
 `bg`, `wait`, `kill %n`).
 
-**Utilities** (`user/bin/`): `basename cat chmod clear cmp cp cut date
-dirname echo env expr false find grep head id kill ln ls mkdir mv printf ps
-pwd rm rmdir sed sleep sort stty tail tee test [ touch tr true uname uniq
-wc xargs yes`, and `init`.
+**Utilities** (`user/bin/`): `basename cat chgrp chmod chown clear cmp cp
+cut date diff dirname echo env expr false find grep head id kill ln ls mkdir
+mv printf ps pwd rm rmdir sed sleep sort stty tail tee test [ touch tr true
+uname uniq wc xargs yes`, and `init`.
+
+**Ports** (`ports/`): each port is a `port.sh` naming the upstream source
+(fetched from the Debian archive and checked against a SHA-256 sum), a
+`build` and an `install` step, and any patches. `make ports` builds them
+with the cross toolchain in [toolchain/](toolchain): `kestrel-cc`, a clang
+driver for the Kestrel sysroot, plus a CMake toolchain file and a
+`config.sub` entry for autoconf (`i686-pc-kestrel`). Installed ports are
+listed in `/var/db/ports`.
+
+| Port | What it needed from Kestrel |
+|---|---|
+| zsh 5.9 | termcap, `getrusage`, record locks, `/dev/fd`, libm; passes 37 of zsh's own test files, and the rest are skipped for want of ptys or fail on locale details |
+| fastfetch 2.71 | a Kestrel platform backend (CPU via CPUID, memory, disks via `/proc/mounts` and `statvfs`, packages), `posix_spawn`, `*at()` calls |
+| awk (one-true-awk) | locales, `SA_SIGINFO`, `random` |
 
 ## How POSIX-compliant is it?
 
@@ -106,14 +131,15 @@ the test suite checks behaviour against it, but a lot does not exist yet:
 - **No threads.** There is no `pthread_*`, so each process is single
   threaded.
 - **No `mmap`.** Memory comes from `brk`, and shared memory is unsupported.
-- **No `poll`/`select`, sockets or networking.**
+- **No sockets or networking.** The headers exist so that programs build,
+  but the calls fail.
 - **No persistent storage.** There are no disk drivers. Everything lives in
   RAM and is rebuilt from the initrd at each boot.
-- **No file locking, `aio`, or message queues and semaphores.**
-- **One CPU, one locale (POSIX), no wide characters.**
+- **No `aio`, message queues or semaphores.**
+- **One CPU. Two locales**, POSIX and C.UTF-8.
 - **Static linking only.**
-- **Missing utilities**, including `awk`, `vi`, `diff`, `make`, `od`, `tar`,
-  `more` and `man`.
+- **Missing utilities**, including `vi`, `make`, `od`, `tar`, `more` and
+  `man`.
 
 The regex engine finds the leftmost match, but among matches starting at
 the same place it prefers the one a backtracking engine finds rather than
@@ -132,7 +158,8 @@ executes:
 - Shell scripts in [tests/sh](tests/sh) covering the shell language and
   every utility
 
-The suite currently makes 394 checks, and all of them pass. The console
+The suite currently makes 434 checks, and all of them pass. When zsh is
+installed it also checks zsh itself. The console
 log is saved to `build/systest.log`.
 
 ## Layout
@@ -147,6 +174,8 @@ log is saved to `build/systest.log`.
     rootfs/          files copied into the root file system
     tests/           test programs and scripts
     tools/           the QEMU test harness
+    toolchain/       cross-compiler driver and build-system files for ports
+    ports/           third-party programs: source, checksum, patches, recipe
     docs/            design notes
 
 ## License

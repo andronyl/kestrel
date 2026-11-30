@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# kestrel-cc: a C compiler driver for Kestrel, for building third-party
+# software.  It runs clang against the Kestrel sysroot and links static
+# executables with lld, so it can be given to configure scripts and CMake
+# as CC.
+#
+# The sysroot is found next to this script (../build/sysroot) unless
+# KESTREL_SYSROOT says otherwise.
+
+here=$(cd "$(dirname "$0")" && pwd)
+sysroot=${KESTREL_SYSROOT:-$here/../build/sysroot}
+resource=$(clang -print-resource-dir)
+
+link=yes
+for arg in "$@"; do
+	case $arg in
+	-c|-S|-E|-M|-MM) link=no ;;
+	-shared)
+		echo "kestrel-cc: shared libraries are not supported" >&2
+		exit 1 ;;
+	esac
+done
+
+# Our headers come first; the compiler's own (float.h, stdatomic.h, ...)
+# fill in what libc does not provide.
+cflags="--target=i686-unknown-none-elf -march=i686 -fno-pic -fno-pie
+	-fno-stack-protector -D__kestrel__ -nostdinc
+	-isystem $sysroot/usr/include -isystem $resource/include"
+
+# Drop options that make no sense here.
+filtered=
+for arg in "$@"; do
+	case $arg in
+	-pthread|-rdynamic|-Wl,--export-dynamic|-ldl|-lpthread|-lrt|-lm) ;;
+	*) filtered="$filtered $(printf '%s' "$arg" | sed "s/'/'\\\\''/g; s/^/'/; s/\$/'/")" ;;
+	esac
+done
+
+if [ $link = no ]; then
+	eval exec clang $cflags "$filtered"
+fi
+eval exec clang $cflags -fuse-ld=lld -nostdlib -static \
+	-Wl,-T,"$sysroot/usr/lib/user.ld" -Wl,-z,max-page-size=4096 \
+	"$sysroot/usr/lib/crt0.o" "$filtered" -L"$sysroot/usr/lib" -lc

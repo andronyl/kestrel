@@ -1,0 +1,552 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a272305..c2982c2 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -42,6 +42,8 @@ elseif("${CMAKE_SYSTEM_NAME}" STREQUAL "Haiku")
+     set(Haiku TRUE CACHE BOOL "..." FORCE)
+ elseif("${CMAKE_SYSTEM_NAME}" STREQUAL "GNU")
+     set(GNU TRUE CACHE BOOL "..." FORCE)
++elseif("${CMAKE_SYSTEM_NAME}" STREQUAL "Kestrel")
++    set(Kestrel TRUE CACHE BOOL "..." FORCE)
+ elseif(NOT APPLE AND NOT WIN32)
+     message(FATAL_ERROR "Unsupported platform: ${CMAKE_SYSTEM_NAME}")
+ endif()
+@@ -1379,6 +1381,76 @@ elseif(Haiku)
+     else()
+         list(APPEND LIBFASTFETCH_SRC src/detection/loadavg/loadavg_nosupport.c)
+     endif()
++elseif(Kestrel)
++    list(APPEND LIBFASTFETCH_SRC
++        src/common/impl/dbus.c
++        src/common/impl/io_unix.c
++        src/common/impl/netif_kestrel.c
++        src/common/impl/networking_kestrel.c
++        src/common/impl/processing_linux.c
++        src/common/impl/FFPlatform_unix.c
++        src/common/impl/binary_linux.c
++        src/common/impl/kmod_nosupport.c
++        src/detection/battery/battery_nosupport.c
++        src/detection/bios/bios_nosupport.c
++        src/detection/board/board_nosupport.c
++        src/detection/bootmgr/bootmgr_nosupport.c
++        src/detection/brightness/brightness_nosupport.c
++        src/detection/btrfs/btrfs_nosupport.c
++        src/detection/chassis/chassis_nosupport.c
++        src/detection/cpu/cpu_kestrel.c
++        src/detection/cpucache/cpucache_nosupport.c
++        src/detection/cpuusage/cpuusage_kestrel.c
++        src/detection/cursor/cursor_nosupport.c
++        src/detection/bluetooth/bluetooth_nosupport.c
++        src/detection/bluetoothradio/bluetoothradio_nosupport.c
++        src/detection/codec/codec_kestrel.c
++        src/detection/disk/disk_kestrel.c
++        src/detection/dns/dns_kestrel.c
++        src/detection/physicaldisk/physicaldisk_nosupport.c
++        src/detection/physicalmemory/physicalmemory_nosupport.c
++        src/detection/diskio/diskio_nosupport.c
++        src/detection/displayserver/displayserver_kestrel.c
++        src/detection/font/font_kestrel.c
++        src/detection/gpu/gpu_kestrel.c
++        src/detection/gtk_qt/gtk.c
++        src/detection/host/host_kestrel.c
++        src/detection/icons/icons_nosupport.c
++        src/detection/initsystem/initsystem_kestrel.c
++        src/detection/keyboard/keyboard_nosupport.c
++        src/detection/libc/libc_kestrel.c
++        src/detection/lm/lm_nosupport.c
++        src/detection/loadavg/loadavg_nosupport.c
++        src/detection/locale/locale_linux.c
++        src/detection/localip/localip_kestrel.c
++        src/detection/gamepad/gamepad_nosupport.c
++        src/detection/media/media_kestrel.c
++        src/detection/memory/memory_linux.c
++        src/detection/mouse/mouse_nosupport.c
++        src/detection/netio/netio_nosupport.c
++        src/detection/opengl/opengl_kestrel.c
++        src/detection/os/os_linux.c
++        src/detection/packages/packages_kestrel.c
++        src/detection/poweradapter/poweradapter_nosupport.c
++        src/detection/processes/processes_linux.c
++        src/detection/gtk_qt/qt.c
++        src/detection/sound/sound_kestrel.c
++        src/detection/swap/swap_kestrel.c
++        src/detection/terminalfont/terminalfont_linux.c
++        src/detection/terminalshell/terminalshell_linux.c
++        src/detection/terminalsize/terminalsize_linux.c
++        src/detection/theme/theme_nosupport.c
++        src/detection/top/top_kestrel.c
++        src/detection/tpm/tpm_nosupport.c
++        src/detection/uptime/uptime_linux.c
++        src/detection/users/users_kestrel.c
++        src/detection/wallpaper/wallpaper_kestrel.c
++        src/detection/wifi/wifi_nosupport.c
++        src/detection/wm/wm_nosupport.c
++        src/detection/de/de_nosupport.c
++        src/detection/wmtheme/wmtheme_kestrel.c
++        src/detection/camera/camera_nosupport.c
++    )
+ elseif(GNU)
+     list(APPEND LIBFASTFETCH_SRC
+         src/common/impl/dbus.c
+diff --git a/src/common/impl/FFPlatform_unix.c b/src/common/impl/FFPlatform_unix.c
+index 8ec80ab..12cb748 100644
+--- a/src/common/impl/FFPlatform_unix.c
++++ b/src/common/impl/FFPlatform_unix.c
+@@ -28,7 +28,7 @@
+ 
+ static void getExePath(FFPlatform* platform) {
+     char exePath[PATH_MAX];
+-#if defined(__linux__) || defined(__GNU__)
++#if defined(__linux__) || defined(__GNU__) || defined(__kestrel__)
+     ssize_t exePathLen = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
+     if (exePathLen > 0) {
+         exePath[exePathLen] = '\0';
+diff --git a/src/common/impl/netif_kestrel.c b/src/common/impl/netif_kestrel.c
+new file mode 100644
+index 0000000..37d0e21
+--- /dev/null
++++ b/src/common/impl/netif_kestrel.c
+@@ -0,0 +1,10 @@
++#include "common/netif.h"
++
++// Kestrel has no network stack.
++bool ffNetifGetDefaultRouteImplV4([[maybe_unused]] FFNetifDefaultRouteResult* result) {
++    return false;
++}
++
++bool ffNetifGetDefaultRouteImplV6([[maybe_unused]] FFNetifDefaultRouteResult* result) {
++    return false;
++}
+diff --git a/src/common/impl/networking_kestrel.c b/src/common/impl/networking_kestrel.c
+new file mode 100644
+index 0000000..5a6442a
+--- /dev/null
++++ b/src/common/impl/networking_kestrel.c
+@@ -0,0 +1,10 @@
++#include "common/networking.h"
++
++// Kestrel has no network stack.
++const char* ffNetworkingSendHttpRequest([[maybe_unused]] FFNetworkingState* state, [[maybe_unused]] const char* host, [[maybe_unused]] uint16_t port, [[maybe_unused]] const char* path, [[maybe_unused]] const char* headers) {
++    return "Kestrel has no network stack";
++}
++
++const char* ffNetworkingRecvHttpResponse([[maybe_unused]] FFNetworkingState* state, [[maybe_unused]] FFstrbuf* buffer) {
++    return "Kestrel has no network stack";
++}
+diff --git a/src/detection/codec/codec_kestrel.c b/src/detection/codec/codec_kestrel.c
+new file mode 100644
+index 0000000..4fdfc17
+--- /dev/null
++++ b/src/detection/codec/codec_kestrel.c
+@@ -0,0 +1,5 @@
++#include "codec.h"
++
++const char* ffDetectCodecNative([[maybe_unused]] FFCodecOptions* options, [[maybe_unused]] FFlist* result) {
++    return "Not supported on Kestrel";
++}
+diff --git a/src/detection/cpu/cpu_kestrel.c b/src/detection/cpu/cpu_kestrel.c
+new file mode 100644
+index 0000000..4cb4c7f
+--- /dev/null
++++ b/src/detection/cpu/cpu_kestrel.c
+@@ -0,0 +1,41 @@
++#include "cpu.h"
++
++#include <cpuid.h>
++#include <string.h>
++
++// Kestrel runs on one x86 CPU; everything comes from CPUID.
++const char* ffDetectCPUImpl([[maybe_unused]] const FFCPUOptions* options, FFCPUResult* cpu) {
++    uint32_t regs[4] = {};
++
++    if (!__get_cpuid(0, &regs[0], &regs[1], &regs[2], &regs[3])) {
++        return "CPUID is not available";
++    }
++    char vendor[13];
++    memcpy(vendor, &regs[1], 4);
++    memcpy(vendor + 4, &regs[3], 4);
++    memcpy(vendor + 8, &regs[2], 4);
++    vendor[12] = '\0';
++    ffStrbufSetS(&cpu->vendor, vendor);
++
++    uint32_t maxExt = 0;
++    __get_cpuid(0x80000000, &maxExt, &regs[1], &regs[2], &regs[3]);
++    if (maxExt >= 0x80000004) {
++        char brand[49] = {};
++        for (uint32_t i = 0; i < 3; i++) {
++            __get_cpuid(0x80000002 + i, &regs[0], &regs[1], &regs[2], &regs[3]);
++            memcpy(brand + 16 * i, regs, 16);
++        }
++        ffStrbufSetS(&cpu->name, brand);
++        ffStrbufTrim(&cpu->name, ' ');
++    }
++    if (cpu->name.length == 0) {
++        ffStrbufSetS(&cpu->name, vendor);
++    }
++
++    cpu->packages = 1;
++    cpu->coresPhysical = 1;
++    cpu->coresLogical = 1;
++    cpu->coresOnline = 1;
++    ffCPUDetectByCpuid(cpu);
++    return nullptr;
++}
+diff --git a/src/detection/cpuusage/cpuusage_kestrel.c b/src/detection/cpuusage/cpuusage_kestrel.c
+new file mode 100644
+index 0000000..ab45828
+--- /dev/null
++++ b/src/detection/cpuusage/cpuusage_kestrel.c
+@@ -0,0 +1,5 @@
++#include "cpuusage.h"
++
++const char* ffGetCpuUsageInfo([[maybe_unused]] FFlist* cpuTimes) {
++    return "Not supported on Kestrel";
++}
+diff --git a/src/detection/disk/disk_kestrel.c b/src/detection/disk/disk_kestrel.c
+new file mode 100644
+index 0000000..ce3962a
+--- /dev/null
++++ b/src/detection/disk/disk_kestrel.c
+@@ -0,0 +1,42 @@
++#include "disk.h"
++#include "common/io.h"
++
++#include <stdio.h>
++#include <string.h>
++#include <sys/statvfs.h>
++
++// Mounted file systems are listed in /proc/mounts, one per line:
++// "device mountpoint type options 0 0".
++const char* ffDetectDisksImpl(FFDiskOptions* options, FFlist* disks) {
++    FILE* mounts = fopen("/proc/mounts", "r");
++    if (!mounts) {
++        return "fopen(\"/proc/mounts\") failed";
++    }
++    char line[512];
++    while (fgets(line, sizeof(line), mounts)) {
++        char from[128], point[256], type[64];
++        if (sscanf(line, "%127s %255s %63s", from, point, type) != 3) {
++            continue;
++        }
++        if (options->folders.length && !ffDiskMatchesFolderPatterns(&options->folders, point, FF_DISK_FOLDER_SEPARATOR)) {
++            continue;
++        }
++        struct statvfs fs;
++        if (statvfs(point, &fs) != 0 || fs.f_blocks == 0) {
++            continue;   // pseudo file systems hold no data
++        }
++        FFDisk* disk = FF_LIST_ADD(FFDisk, *disks);
++        ffStrbufInitS(&disk->mountFrom, from);
++        ffStrbufInitS(&disk->mountpoint, point);
++        ffStrbufInitS(&disk->filesystem, type);
++        ffStrbufInit(&disk->name);
++        disk->type = FF_DISK_VOLUME_TYPE_REGULAR_BIT;
++        disk->bytesTotal = (uint64_t) fs.f_blocks * fs.f_frsize;
++        disk->bytesFree = (uint64_t) fs.f_bfree * fs.f_frsize;
++        disk->filesTotal = (uint32_t) fs.f_files;
++        disk->filesUsed = (uint32_t) (fs.f_files - fs.f_ffree);
++        disk->createTime = 0;
++    }
++    fclose(mounts);
++    return nullptr;
++}
+diff --git a/src/detection/displayserver/displayserver_kestrel.c b/src/detection/displayserver/displayserver_kestrel.c
+new file mode 100644
+index 0000000..c7ca544
+--- /dev/null
++++ b/src/detection/displayserver/displayserver_kestrel.c
+@@ -0,0 +1,5 @@
++#include "displayserver.h"
++
++// No display server yet: the console is VGA text mode.
++void ffConnectDisplayServerImpl([[maybe_unused]] FFDisplayServerResult* ds) {
++}
+diff --git a/src/detection/dns/dns_kestrel.c b/src/detection/dns/dns_kestrel.c
+new file mode 100644
+index 0000000..421a2f8
+--- /dev/null
++++ b/src/detection/dns/dns_kestrel.c
+@@ -0,0 +1,5 @@
++#include "dns.h"
++
++const char* ffDetectDNS([[maybe_unused]] FFDNSOptions* options, [[maybe_unused]] FFlist* results) {
++    return "Not supported on Kestrel";
++}
+diff --git a/src/detection/font/font_kestrel.c b/src/detection/font/font_kestrel.c
+new file mode 100644
+index 0000000..1bd6218
+--- /dev/null
++++ b/src/detection/font/font_kestrel.c
+@@ -0,0 +1,5 @@
++#include "font.h"
++
++const char* ffDetectFontImpl([[maybe_unused]] FFFontResult* result) {
++    return "Not supported on Kestrel";
++}
+diff --git a/src/detection/gpu/gpu_kestrel.c b/src/detection/gpu/gpu_kestrel.c
+new file mode 100644
+index 0000000..3e726f1
+--- /dev/null
++++ b/src/detection/gpu/gpu_kestrel.c
+@@ -0,0 +1,5 @@
++#include "gpu.h"
++
++const char* ffDetectGPUImpl([[maybe_unused]] const FFGPUOptions* options, [[maybe_unused]] FFlist* gpus) {
++    return "Not supported on Kestrel";
++}
+diff --git a/src/detection/host/host_kestrel.c b/src/detection/host/host_kestrel.c
+new file mode 100644
+index 0000000..fded695
+--- /dev/null
++++ b/src/detection/host/host_kestrel.c
+@@ -0,0 +1,43 @@
++#include "host.h"
++
++#include <cpuid.h>
++#include <string.h>
++
++// There is no firmware table (DMI) access on Kestrel; under a hypervisor
++// its CPUID signature at least names the machine.
++const char* ffDetectHost(FFHostResult* host) {
++    uint32_t eax, ebx, ecx, edx;
++
++    if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx) || !(ecx & (1u << 31))) {
++        return "No firmware information available on Kestrel";
++    }
++
++    char sig[13];
++    __cpuid(0x40000000, eax, ebx, ecx, edx);
++    memcpy(sig, &ebx, 4);
++    memcpy(sig + 4, &ecx, 4);
++    memcpy(sig + 8, &edx, 4);
++    sig[12] = '\0';
++
++    static const struct {
++        const char* signature;
++        const char* vendor;
++        const char* name;
++    } hypervisors[] = {
++        { "TCGTCGTCGTCG", "QEMU", "QEMU Virtual Machine" },
++        { "KVMKVMKVM", "QEMU", "KVM Virtual Machine" },
++        { "VBoxVBoxVBox", "Oracle", "VirtualBox" },
++        { "VMwareVMware", "VMware", "VMware Virtual Platform" },
++        { "Microsoft Hv", "Microsoft", "Hyper-V Virtual Machine" },
++        { "bhyve bhyve ", "FreeBSD", "bhyve" },
++    };
++    for (size_t i = 0; i < ARRAY_SIZE(hypervisors); i++) {
++        if (strncmp(sig, hypervisors[i].signature, strlen(hypervisors[i].signature)) == 0) {
++            ffStrbufSetS(&host->vendor, hypervisors[i].vendor);
++            ffStrbufSetS(&host->name, hypervisors[i].name);
++            return nullptr;
++        }
++    }
++    ffStrbufSetS(&host->name, "Virtual Machine");
++    return nullptr;
++}
+diff --git a/src/detection/initsystem/initsystem_kestrel.c b/src/detection/initsystem/initsystem_kestrel.c
+new file mode 100644
+index 0000000..116921c
+--- /dev/null
++++ b/src/detection/initsystem/initsystem_kestrel.c
+@@ -0,0 +1,9 @@
++#include "initsystem.h"
++
++// Process 1 is always Kestrel's own init.
++const char* ffDetectInitSystem(FFInitSystemResult* result) {
++    ffStrbufSetS(&result->name, "init");
++    ffStrbufSetS(&result->exe, "/sbin/init");
++    result->pid = 1;
++    return nullptr;
++}
+diff --git a/src/detection/libc/libc_kestrel.c b/src/detection/libc/libc_kestrel.c
+new file mode 100644
+index 0000000..507d6a7
+--- /dev/null
++++ b/src/detection/libc/libc_kestrel.c
+@@ -0,0 +1,7 @@
++#include "libc.h"
++
++const char* ffDetectLibc(FFLibcResult* result) {
++    result->name = "Kestrel libc";
++    result->version = nullptr;
++    return nullptr;
++}
+diff --git a/src/detection/localip/localip_kestrel.c b/src/detection/localip/localip_kestrel.c
+new file mode 100644
+index 0000000..e021b46
+--- /dev/null
++++ b/src/detection/localip/localip_kestrel.c
+@@ -0,0 +1,5 @@
++#include "localip.h"
++
++const char* ffDetectLocalIps([[maybe_unused]] const FFLocalIpOptions* options, [[maybe_unused]] FFlist* results) {
++    return "Not supported on Kestrel";
++}
+diff --git a/src/detection/media/media_kestrel.c b/src/detection/media/media_kestrel.c
+new file mode 100644
+index 0000000..3fb443f
+--- /dev/null
++++ b/src/detection/media/media_kestrel.c
+@@ -0,0 +1,5 @@
++#include "media.h"
++
++void ffDetectMediaImpl(FFMediaResult* media, [[maybe_unused]] bool saveCover) {
++    ffStrbufAppendS(&media->error, "Not supported on Kestrel");
++}
+diff --git a/src/detection/opengl/opengl_kestrel.c b/src/detection/opengl/opengl_kestrel.c
+new file mode 100644
+index 0000000..6b4a90b
+--- /dev/null
++++ b/src/detection/opengl/opengl_kestrel.c
+@@ -0,0 +1,5 @@
++#include "opengl.h"
++
++const char* ffDetectOpenGL([[maybe_unused]] FFOpenGLOptions* options, [[maybe_unused]] FFOpenGLResult* result) {
++    return "Not supported on Kestrel";
++}
+diff --git a/src/detection/packages/packages_kestrel.c b/src/detection/packages/packages_kestrel.c
+new file mode 100644
+index 0000000..fde8d10
+--- /dev/null
++++ b/src/detection/packages/packages_kestrel.c
+@@ -0,0 +1,19 @@
++#include "packages.h"
++#include "common/io.h"
++
++#include <dirent.h>
++
++// Software built from Kestrel's ports tree records itself in /var/db/ports.
++void ffDetectPackagesImpl(FFPackagesResult* result, [[maybe_unused]] FFPackagesOptions* options) {
++    DIR* dir = opendir("/var/db/ports");
++    if (!dir) {
++        return;
++    }
++    struct dirent* entry;
++    while ((entry = readdir(dir)) != nullptr) {
++        if (entry->d_name[0] != '.') {
++            result->pkg++;
++        }
++    }
++    closedir(dir);
++}
+diff --git a/src/detection/sound/sound_kestrel.c b/src/detection/sound/sound_kestrel.c
+new file mode 100644
+index 0000000..2cb80f2
+--- /dev/null
++++ b/src/detection/sound/sound_kestrel.c
+@@ -0,0 +1,5 @@
++#include "sound.h"
++
++const char* ffDetectSound([[maybe_unused]] FFSoundOptions* options, [[maybe_unused]] FFlist* devices) {
++    return "Not supported on Kestrel";
++}
+diff --git a/src/detection/swap/swap_kestrel.c b/src/detection/swap/swap_kestrel.c
+new file mode 100644
+index 0000000..57d022a
+--- /dev/null
++++ b/src/detection/swap/swap_kestrel.c
+@@ -0,0 +1,6 @@
++#include "swap.h"
++
++// Kestrel does not swap.
++const char* ffDetectSwap([[maybe_unused]] FFlist* result) {
++    return nullptr;
++}
+diff --git a/src/detection/top/top_kestrel.c b/src/detection/top/top_kestrel.c
+new file mode 100644
+index 0000000..5fa8584
+--- /dev/null
++++ b/src/detection/top/top_kestrel.c
+@@ -0,0 +1,5 @@
++#include "top.h"
++
++const char* ffTopGetProcessSnapshot([[maybe_unused]] FFlist* snapshots, [[maybe_unused]] FFTopTypes showTypes) {
++    return "Not supported on Kestrel";
++}
+diff --git a/src/detection/users/users_kestrel.c b/src/detection/users/users_kestrel.c
+new file mode 100644
+index 0000000..fe74210
+--- /dev/null
++++ b/src/detection/users/users_kestrel.c
+@@ -0,0 +1,19 @@
++#include "users.h"
++
++#include <pwd.h>
++#include <unistd.h>
++
++// Kestrel has a single console session and no utmp: report its user.
++const char* ffDetectUsers([[maybe_unused]] FFUsersOptions* options, FFlist* users) {
++    struct passwd* pw = getpwuid(getuid());
++    if (!pw) {
++        return "getpwuid() failed";
++    }
++    FFUserResult* user = FF_LIST_ADD(FFUserResult, *users);
++    ffStrbufInitS(&user->name, pw->pw_name);
++    ffStrbufInit(&user->hostName);
++    ffStrbufInit(&user->clientIp);
++    ffStrbufInitS(&user->sessionName, "console");
++    user->loginTime = 0;
++    return nullptr;
++}
+diff --git a/src/detection/wallpaper/wallpaper_kestrel.c b/src/detection/wallpaper/wallpaper_kestrel.c
+new file mode 100644
+index 0000000..2ac5184
+--- /dev/null
++++ b/src/detection/wallpaper/wallpaper_kestrel.c
+@@ -0,0 +1,5 @@
++#include "wallpaper.h"
++
++const char* ffDetectWallpaper([[maybe_unused]] FFstrbuf* result) {
++    return "Not supported on Kestrel";
++}
+diff --git a/src/detection/wmtheme/wmtheme_kestrel.c b/src/detection/wmtheme/wmtheme_kestrel.c
+new file mode 100644
+index 0000000..e33348a
+--- /dev/null
++++ b/src/detection/wmtheme/wmtheme_kestrel.c
+@@ -0,0 +1,6 @@
++#include "wmtheme.h"
++
++bool ffDetectWmTheme(FFstrbuf* themeOrError) {
++    ffStrbufAppendS(themeOrError, "Not supported on Kestrel");
++    return false;
++}
+diff --git a/src/logo/ascii/k.inc b/src/logo/ascii/k.inc
+index 6441069..126743b 100644
+--- a/src/logo/ascii/k.inc
++++ b/src/logo/ascii/k.inc
+@@ -79,6 +79,19 @@ static const FFlogo K[] = {
+         },
+     },
+     #endif
++    #ifdef FASTFETCH_DATATEXT_LOGO_KESTREL
++    // Kestrel
++    {
++        .names = { "Kestrel" },
++        .lines = FASTFETCH_DATATEXT_LOGO_KESTREL,
++        .colors = {
++            FF_COLOR_FG_YELLOW,
++            FF_COLOR_FG_RED,
++        },
++        .colorKeys = FF_COLOR_FG_YELLOW,
++        .colorTitle = FF_COLOR_FG_RED,
++    },
++    #endif
+     #ifdef FASTFETCH_DATATEXT_LOGO_KDELINUX
+     // KDELinux
+     {
+diff --git a/src/logo/ascii/k/kestrel.txt b/src/logo/ascii/k/kestrel.txt
+new file mode 100644
+index 0000000..f61a0f5
+--- /dev/null
++++ b/src/logo/ascii/k/kestrel.txt
+@@ -0,0 +1,9 @@
++$1 ,_                           _,
++$1  \`-._                   _.-'/
++$1   \    `-._         _.-'    /
++$1    `-._    `-.$2,--.$1.-'    _.-'
++$1        `-._  $2( o >$1  _.-'
++$1            `-$2(   )$1-'
++$1               $2\ /$1
++$1               $2/_\$1
++$1               $2' '
