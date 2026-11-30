@@ -92,13 +92,25 @@ $(B)/root/sbin/%: $(B)/u/user/sbin/%.o $(CRT0) $(B)/libc.a user/user.ld
 	@mkdir -p $(@D)
 	$(LD) $(ULDFLAGS) -o $@ $(CRT0) $< $(B)/libc.a
 
+# ------------------------------------------------------------------ tests
+
+# Test programs and scripts are installed under /test in the image.
+TPROGS	:= $(patsubst tests/c/%.c,$(B)/root/test/bin/%,$(wildcard tests/c/*.c))
+TSCRIPTS := $(wildcard tests/sh/*)
+
+$(B)/root/test/bin/%: $(B)/u/tests/c/%.o $(CRT0) $(B)/libc.a user/user.ld
+	@mkdir -p $(@D)
+	$(LD) $(ULDFLAGS) -o $@ $(CRT0) $< $(B)/libc.a
+
 # ----------------------------------------------------------------- initrd
 
 ROOTFS	:= $(shell find rootfs -type f 2>/dev/null)
 
-$(B)/initrd.tar: $(UPROGS) $(ROOTFS)
-	@mkdir -p $(B)/root
+$(B)/initrd.tar: $(UPROGS) $(TPROGS) $(ROOTFS) $(TSCRIPTS)
+	@mkdir -p $(B)/root/test/sh
 	cp -R rootfs/. $(B)/root/
+	cp tests/sh/run tests/sh/lib.sh $(B)/root/test/
+	cp $(filter-out %/run %/lib.sh,$(TSCRIPTS)) $(B)/root/test/sh/
 	tar --format=ustar --owner=0 --group=0 --numeric-owner \
 	    --sort=name -C $(B)/root -cf $@ .
 

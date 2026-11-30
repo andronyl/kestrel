@@ -573,7 +573,10 @@ static int b_pwd(int argc, char **argv)
 	return 0;
 }
 
-/* echo: XSI-style escapes are not interpreted; "-n" is recognised. */
+/*
+ * echo, XSI style: backslash escapes are interpreted and "\c" ends the
+ * output.  A leading "-n" suppresses the newline, as /bin/echo does.
+ */
 static int b_echo(int argc, char **argv)
 {
 	int i = 1;
@@ -584,7 +587,35 @@ static int b_echo(int argc, char **argv)
 		i = 2;
 	}
 	for (; i < argc; i++) {
-		fputs(argv[i], stdout);
+		for (const char *s = argv[i]; *s; s++) {
+			if (*s != '\\' || !s[1]) {
+				putchar(*s);
+				continue;
+			}
+			switch (*++s) {
+			case 'a': putchar('\a'); break;
+			case 'b': putchar('\b'); break;
+			case 'c': return ferror(stdout) ? 1 : 0;
+			case 'f': putchar('\f'); break;
+			case 'n': putchar('\n'); break;
+			case 'r': putchar('\r'); break;
+			case 't': putchar('\t'); break;
+			case 'v': putchar('\v'); break;
+			case '\\': putchar('\\'); break;
+			case '0': {
+				int v = 0;
+				for (int k = 0; k < 3 && s[1] >= '0' && s[1] <= '7';
+				    k++)
+					v = v * 8 + (*++s - '0');
+				putchar(v);
+				break;
+			}
+			default:
+				putchar('\\');
+				putchar(*s);
+				break;
+			}
+		}
 		if (i + 1 < argc)
 			putchar(' ');
 	}

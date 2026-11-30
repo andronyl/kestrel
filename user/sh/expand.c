@@ -279,7 +279,7 @@ static char *special_param(const char *name, bool *set)
 		snprintf(buf, sizeof(buf), "%d", last_status);
 		return xstrdup(buf);
 	case '$':
-		snprintf(buf, sizeof(buf), "%d", (int)getpid());
+		snprintf(buf, sizeof(buf), "%d", (int)shell_pid);
 		return xstrdup(buf);
 	case '!':
 		if (!last_bg_pid) {

@@ -199,22 +199,35 @@ bool apply_redirs(struct redir *r, struct fdsave *save)
 
 /* ------------------------------------------------------------ signals */
 
+bool ignored_on_entry[NSIG];
+
+/* Called once at startup, before the shell installs any handlers. */
+void record_entry_signals(void)
+{
+	for (int sig = 1; sig < NSIG; sig++) {
+		struct sigaction cur;
+		if (sigaction(sig, NULL, &cur) == 0)
+			ignored_on_entry[sig] = cur.sa_handler == SIG_IGN;
+	}
+}
+
+/*
+ * Give a child the signal dispositions it should see: whatever the shell
+ * itself ignores or catches for its own purposes goes back to the
+ * default, except signals that were ignored when the shell started or
+ * that a trap ignores (XCU 2.11).
+ */
 void reset_child_signals(void)
 {
 	struct sigaction dfl = { .sa_handler = SIG_DFL };
+	struct sigaction ign = { .sa_handler = SIG_IGN };
 
 	for (int sig = 1; sig < NSIG; sig++) {
 		if (sig == SIGKILL || sig == SIGSTOP)
 			continue;
-		/* Signals ignored on entry, or by trap '', stay ignored. */
-		if (traps[sig] && !*traps[sig])
-			continue;
-		struct sigaction cur;
-		sigaction(sig, NULL, &cur);
-		if (cur.sa_handler != SIG_IGN || sig == SIGINT ||
-		    sig == SIGQUIT || sig == SIGTSTP || sig == SIGTTIN ||
-		    sig == SIGTTOU)
-			sigaction(sig, &dfl, NULL);
+		bool keep_ignored = ignored_on_entry[sig] ||
+		    (traps[sig] && !*traps[sig]);
+		sigaction(sig, keep_ignored ? &ign : &dfl, NULL);
 	}
 	sigset_t none;
 	sigemptyset(&none);

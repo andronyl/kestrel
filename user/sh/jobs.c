@@ -479,6 +479,24 @@ int builtin_kill(int argc, char **argv)
 	int i = 1, ret = 0;
 
 	if (argc > 1 && strcmp(argv[1], "-l") == 0) {
+		if (argc > 2) {
+			/* An exit status of a signalled process -> its name. */
+			int n = atoi(argv[2]);
+			if (n > 128)
+				n -= 128;
+			if (n <= 0 || n >= NSIG) {
+				sh_error("kill: %s: invalid signal", argv[2]);
+				return 1;
+			}
+			const char *list = "HUP INT QUIT ILL TRAP ABRT BUS FPE KILL "
+			    "USR1 SEGV USR2 PIPE ALRM TERM STKFLT CHLD CONT STOP "
+			    "TSTP TTIN TTOU URG XCPU XFSZ VTALRM PROF WINCH IO "
+			    "PWR SYS";
+			for (int k = 1; k < n; k++)
+				list = strchr(list, ' ') + 1;
+			printf("%.*s\n", (int)strcspn(list, " "), list);
+			return 0;
+		}
 		printf("HUP INT QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV USR2 "
 		    "PIPE ALRM TERM CHLD CONT STOP TSTP TTIN TTOU URG XCPU "
 		    "XFSZ VTALRM PROF WINCH SYS\n");

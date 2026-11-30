@@ -160,6 +160,8 @@ struct fdsave {
 bool apply_redirs(struct redir *r, struct fdsave *save);
 void restore_redirs(struct fdsave *save);
 void reset_child_signals(void);
+void record_entry_signals(void);
+extern bool ignored_on_entry[];
 _Noreturn void sh_exit(int status);
 void run_traps(void);
 void trap_signal(int sig);
@@ -174,6 +176,7 @@ extern int continue_count;
 extern bool returning;
 extern int func_depth;
 extern bool in_subshell;
+extern pid_t shell_pid;	/* $$: unchanged in subshells */
 
 /* builtin.c */
 typedef int (*builtin_fn)(int argc, char **argv);

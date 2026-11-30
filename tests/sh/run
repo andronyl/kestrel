@@ -1,0 +1,24 @@
+#!/bin/sh
+# Run every test program and script; print one line per test and a summary.
+failed=0
+passed=0
+for t in /test/bin/* /test/sh/*.sh; do
+	name=${t##*/}
+	[ "$name" = lib.sh ] && continue
+	case $t in
+	*.sh)	out=$(sh "$t" 2>&1) ;;
+	*)	out=$("$t" 2>&1) ;;
+	esac
+	status=$?
+	checks=$(printf '%s\n' "$out" | grep -c '^ok')
+	if [ $status -eq 0 ] && ! printf '%s\n' "$out" | grep -q '^not ok'; then
+		echo "PASS $name ($checks checks)"
+		passed=$((passed + 1))
+	else
+		echo "FAIL $name (exit status $status)"
+		printf '%s\n' "$out" | grep -v '^ok'
+		failed=$((failed + 1))
+	fi
+done
+echo "RESULT: $passed passed, $failed failed"
+[ $failed -eq 0 ]

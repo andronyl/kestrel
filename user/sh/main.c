@@ -11,6 +11,7 @@
 #include "sh.h"
 
 volatile int got_sigint;
+pid_t shell_pid;
 
 void *xmalloc(size_t n)
 {
@@ -201,6 +202,8 @@ int main(int argc, char **argv)
 	int i;
 
 	arg0 = argv[0];
+	shell_pid = getpid();
+	record_entry_signals();
 	vars_init(environ);
 
 	for (i = 1; i < argc; i++) {

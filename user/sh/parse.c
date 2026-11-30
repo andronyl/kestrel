@@ -174,15 +174,37 @@ static void skip_backquote(struct parser *p)
 /*
  * Skip balanced text up to 'close', honouring quotes and nested
  * substitutions.  Used for $(...) (close = ')') and ${...} (close = '}').
+ *
+ * Inside $(...) a case statement's patterns end in an unbalanced ')',
+ * so the words "case" and "esac" are tracked to know when a ')' is a
+ * pattern terminator rather than the end of the substitution.
  */
 static void skip_nested(struct parser *p, char close)
 {
-	int depth = 0;
+	int depth = 0, cases = 0;
 
 	for (;;) {
 		char c = cur(p);
 		if (c == '\0')
 			incomplete(p);
+
+		if (close == ')' && (isalpha((unsigned char)c) || c == '_') &&
+		    (p->pos == 0 ||
+		    strchr(" \t\n;&|()", p->src[p->pos - 1]))) {
+			size_t start = p->pos;
+			while (isalnum((unsigned char)cur(p)) || cur(p) == '_')
+				p->pos++;
+			size_t len = p->pos - start;
+			if (is_meta(cur(p))) {
+				if (len == 4 && !strncmp(p->src + start, "case", 4))
+					cases++;
+				else if (len == 4 && cases &&
+				    !strncmp(p->src + start, "esac", 4))
+					cases--;
+			}
+			continue;
+		}
+
 		p->pos++;
 		switch (c) {
 		case '\\':
@@ -221,9 +243,10 @@ static void skip_nested(struct parser *p, char close)
 			break;
 		default:
 			if (c == close) {
-				if (depth == 0)
+				if (depth > 0)
+					depth--;
+				else if (!cases)
 					return;
-				depth--;
 			}
 			break;
 		}

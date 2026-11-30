@@ -118,7 +118,7 @@ void proc_spawn_init(const char *path)
 	p->umask = 022;
 	initproc = p;
 
-	/* Like Unix tradition, init starts with the console on fds 0-2. */
+	/* As is traditional, init starts with the console on fds 0-2. */
 	struct file *console;
 	if (vfs_open("/dev/console", O_RDWR | O_NOCTTY, 0, &console) == 0) {
 		p->files[0] = console;
