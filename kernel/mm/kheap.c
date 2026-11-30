@@ -203,17 +203,30 @@ void *krealloc(void *p, size_t n)
 		return p;
 
 	/*
-	 * Grow in place by swallowing a free successor: briefly treat the
-	 * merged span as one free block and let take() split it.
+	 * Grow in place by absorbing a free successor.  b holds live data,
+	 * so it must never pass through the free list (whose links would
+	 * overwrite the start of the payload).
 	 */
 	struct block *next = bnext(b);
 	if (!(next->size_flags & F_USED) && have + bsize(next) >= need) {
+		size_t total = have + bsize(next);
+		uint32_t prev_flag = b->size_flags & F_PREV_USED;
+
 		list_remove(next);
-		heap_used -= have;
-		b->size_flags = (have + bsize(next)) |
-		    (b->size_flags & F_PREV_USED);
-		list_insert(b);
-		take(b, need);
+		if (total - need >= MIN_BLOCK) {
+			/* The block after rest already has PREV_USED clear. */
+			struct block *rest = (struct block *)((uintptr_t)b + need);
+			rest->size_flags = (total - need) | F_PREV_USED;
+			rest->magic = MAGIC;
+			set_footer(rest);
+			list_insert(rest);
+			total = need;
+		} else {
+			((struct block *)((uintptr_t)b + total))->size_flags |=
+			    F_PREV_USED;
+		}
+		b->size_flags = total | F_USED | prev_flag;
+		heap_used += total - have;
 		return p;
 	}
 

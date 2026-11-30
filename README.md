@@ -115,7 +115,7 @@ executes:
 - Shell scripts in [tests/sh](tests/sh) covering the shell language and
   every utility
 
-The suite currently makes 393 checks, and all of them pass. The console
+The suite currently makes 394 checks, and all of them pass. The console
 log is saved to `build/systest.log`.
 
 ## Layout

@@ -11,6 +11,8 @@
 
 #include "test.h"
 
+#define MIN_(a, b)	((a) < (b) ? (a) : (b))
+
 #define DIR_	"/tmp/fstest"
 
 static void test_open_flags(void)
@@ -63,6 +65,36 @@ static void test_open_flags(void)
 	    "O_DIRECTORY on a file: ENOTDIR");
 	CHECK(open(DIR_ "/a/x", O_RDONLY) < 0 && errno == ENOTDIR,
 	    "path through a file: ENOTDIR");
+}
+
+/*
+ * Grow a file in uneven steps and read it back: exercises tmpfs buffer
+ * growth, and with it the kernel allocator's in-place reallocation.
+ */
+static void test_large_file(void)
+{
+	const size_t total = 1 << 20;
+	char buf[1000];
+	int fd = open(DIR_ "/large", O_RDWR | O_CREAT | O_TRUNC, 0644);
+	int ok = fd >= 0;
+
+	for (size_t off = 0; ok && off < total; off += sizeof(buf)) {
+		size_t n = MIN_(sizeof(buf), total - off);
+		for (size_t i = 0; i < n; i++)
+			buf[i] = (char)((off + i) * 7 + ((off + i) >> 9));
+		ok = write(fd, buf, n) == (ssize_t)n;
+	}
+	lseek(fd, 0, SEEK_SET);
+	size_t got = 0;
+	ssize_t r;
+	while (ok && (r = read(fd, buf, sizeof(buf))) > 0) {
+		for (ssize_t i = 0; i < r; i++, got++)
+			if (buf[i] != (char)(got * 7 + (got >> 9)))
+				ok = 0;
+	}
+	close(fd);
+	unlink(DIR_ "/large");
+	CHECK(ok && got == total, "1 MiB file written in pieces reads back intact");
 }
 
 static void test_dup(void)
@@ -289,6 +321,7 @@ int main(void)
 	mkdir(DIR_, 0755);
 	chdir(DIR_);
 	test_open_flags();
+	test_large_file();
 	test_dup();
 	test_links();
 	test_rename();
