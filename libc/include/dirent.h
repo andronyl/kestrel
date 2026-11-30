@@ -24,4 +24,7 @@ int scandir(const char *path, struct dirent ***list,
     int (*filter)(const struct dirent *),
     int (*compar)(const struct dirent **, const struct dirent **));
 
+int readdir_r(DIR *restrict d, struct dirent *restrict entry,
+    struct dirent **restrict result);
+
 #endif

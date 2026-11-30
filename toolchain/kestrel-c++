@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# kestrel-c++: the C++ driver, kestrel-cc with clang++.
+KESTREL_DRIVER=clang++ exec "$(dirname "$0")/kestrel-cc" "$@"

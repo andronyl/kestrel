@@ -473,3 +473,5 @@ long pathconf(const char *path, int name)
 int sched_yield(void) { return __SC0(sched_yield); }
 int sched_get_priority_max(int policy) { (void)policy; return 0; }
 int sched_get_priority_min(int policy) { (void)policy; return 0; }
+
+int getpagesize(void) { return 4096; }

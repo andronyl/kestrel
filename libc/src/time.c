@@ -309,3 +309,16 @@ char *ctime(const time_t *t)
 {
 	return asctime(localtime(t));
 }
+
+char *asctime_r(const struct tm *restrict tm, char *restrict buf)
+{
+	/* POSIX gives the buffer as at least 26 bytes. */
+	return strftime(buf, 26, "%a %b %e %H:%M:%S %Y\n", tm) ? buf : NULL;
+}
+
+char *ctime_r(const time_t *t, char *buf)
+{
+	struct tm tm;
+
+	return localtime_r(t, &tm) ? asctime_r(&tm, buf) : NULL;
+}

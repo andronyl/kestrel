@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* User and group databases, read from /etc/passwd and /etc/group. */
+#include <errno.h>
 #include <grp.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -126,4 +129,208 @@ char *getlogin(void)
 	struct passwd *p = getpwuid(getuid());
 
 	return p ? p->pw_name : NULL;
+}
+
+/*
+ * Reentrant lookups: the caller's buffer holds the line and, for groups,
+ * the member list.  Not finding an entry is not an error.
+ */
+static int scan(const char *file, int nfields, bool (*match)(char **,
+    const void *), const void *key, char *buf, size_t size, char **f)
+{
+	FILE *fp = fopen(file, "re");
+	int err = 0, found = 0;
+
+	if (!fp)
+		return errno == ENOENT ? 0 : errno;
+	while (!found) {
+		if (!fgets(buf, size, fp))
+			break;
+		if (!strchr(buf, '\n') && !feof(fp)) {
+			err = ERANGE;	/* the caller's buffer is too small */
+			break;
+		}
+		if (split(buf, f, nfields) == nfields && match(f, key))
+			found = 1;
+	}
+	fclose(fp);
+	return err ? -err : found;
+}
+
+static bool match_name(char **f, const void *key)
+{
+	return strcmp(f[0], key) == 0;
+}
+
+static bool match_id(char **f, const void *key)
+{
+	return strtoul(f[2], NULL, 10) == *(const unsigned *)key;
+}
+
+static int pw_r(bool (*match)(char **, const void *), const void *key,
+    struct passwd *pw_out, char *buf, size_t size, struct passwd **result)
+{
+	char *f[7];
+	int r = scan("/etc/passwd", 7, match, key, buf, size, f);
+
+	*result = NULL;
+	if (r < 0)
+		return -r;
+	if (r == 0)
+		return 0;
+	pw_out->pw_name = f[0];
+	pw_out->pw_passwd = f[1];
+	pw_out->pw_uid = strtoul(f[2], NULL, 10);
+	pw_out->pw_gid = strtoul(f[3], NULL, 10);
+	pw_out->pw_gecos = f[4];
+	pw_out->pw_dir = f[5];
+	pw_out->pw_shell = f[6];
+	*result = pw_out;
+	return 0;
+}
+
+int getpwnam_r(const char *name, struct passwd *pw_out, char *buf,
+    size_t size, struct passwd **result)
+{
+	return pw_r(match_name, name, pw_out, buf, size, result);
+}
+
+int getpwuid_r(uid_t uid, struct passwd *pw_out, char *buf, size_t size,
+    struct passwd **result)
+{
+	unsigned id = uid;
+
+	return pw_r(match_id, &id, pw_out, buf, size, result);
+}
+
+static int gr_r(bool (*match)(char **, const void *), const void *key,
+    struct group *gr, char *buf, size_t size, struct group **result)
+{
+	char *f[4];
+	int r = scan("/etc/group", 4, match, key, buf, size, f);
+
+	*result = NULL;
+	if (r < 0)
+		return -r;
+	if (r == 0)
+		return 0;
+	gr->gr_name = f[0];
+	gr->gr_passwd = f[1];
+	gr->gr_gid = strtoul(f[2], NULL, 10);
+
+	/* The member list goes in the buffer after the line, aligned. */
+	char *end = f[3] + strlen(f[3]) + 1;
+	uintptr_t p = ((uintptr_t)end + sizeof(char *) - 1) &
+	    ~(uintptr_t)(sizeof(char *) - 1);
+	char **mem = (char **)p;
+	size_t room = (buf + size > (char *)p) ?
+	    (size_t)(buf + size - (char *)p) / sizeof(char *) : 0;
+	size_t n = 0;
+	char *save, *m = strtok_r(f[3], ",", &save);
+	for (; m; m = strtok_r(NULL, ",", &save)) {
+		if (n + 1 >= room)
+			return ERANGE;
+		mem[n++] = m;
+	}
+	if (room == 0)
+		return ERANGE;
+	mem[n] = NULL;
+	gr->gr_mem = mem;
+	*result = gr;
+	return 0;
+}
+
+int getgrnam_r(const char *name, struct group *gr, char *buf, size_t size,
+    struct group **result)
+{
+	return gr_r(match_name, name, gr, buf, size, result);
+}
+
+int getgrgid_r(gid_t gid, struct group *gr, char *buf, size_t size,
+    struct group **result)
+{
+	unsigned id = gid;
+
+	return gr_r(match_id, &id, gr, buf, size, result);
+}
+
+int getlogin_r(char *name, size_t size)
+{
+	char *n = getlogin();
+
+	if (!n)
+		return ENXIO;
+	if (strlen(n) >= size)
+		return ERANGE;
+	strcpy(name, n);
+	return 0;
+}
+
+/* Group database iteration. */
+static FILE *grfile;
+
+void setgrent(void)
+{
+	if (grfile)
+		rewind(grfile);
+}
+
+void endgrent(void)
+{
+	if (grfile)
+		fclose(grfile);
+	grfile = NULL;
+}
+
+struct group *getgrent(void)
+{
+	static char line[LINE];
+	static char *members[MAXMEM + 1];
+	static struct group gr;
+	char *f[4];
+
+	if (!grfile && !(grfile = fopen("/etc/group", "re")))
+		return NULL;
+	while (fgets(line, sizeof(line), grfile)) {
+		if (split(line, f, 4) != 4)
+			continue;
+		gr.gr_name = f[0];
+		gr.gr_passwd = f[1];
+		gr.gr_gid = strtoul(f[2], NULL, 10);
+		int n = 0;
+		char *save, *m = strtok_r(f[3], ",", &save);
+		for (; m && n < MAXMEM; m = strtok_r(NULL, ",", &save))
+			members[n++] = m;
+		members[n] = NULL;
+		gr.gr_mem = members;
+		return &gr;
+	}
+	return NULL;
+}
+
+/* Supplementary groups: those whose member list names the user. */
+int getgrouplist(const char *user, gid_t group, gid_t *groups, int *ngroups)
+{
+	struct group *g;
+	int n = 0, max = *ngroups;
+
+	if (max > 0)
+		groups[0] = group;
+	n = 1;
+	setgrent();
+	while ((g = getgrent())) {
+		if (g->gr_gid == group)
+			continue;
+		for (char **m = g->gr_mem; *m; m++) {
+			if (strcmp(*m, user) == 0) {
+				if (n < max)
+					groups[n] = g->gr_gid;
+				n++;
+				break;
+			}
+		}
+	}
+	endgrent();
+	*ngroups = n;
+	return n > max ? -1 : n;
 }

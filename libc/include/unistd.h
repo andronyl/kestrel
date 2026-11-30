@@ -9,6 +9,22 @@
 #define _POSIX_VERSION		200809L
 #define _POSIX2_VERSION		200809L
 #define _POSIX_JOB_CONTROL	1
+#define _POSIX_THREADS		200809L
+#define _POSIX_THREAD_SAFE_FUNCTIONS 200809L
+#define _POSIX_SEMAPHORES	200809L
+#define _POSIX_SPIN_LOCKS	200809L
+#define _POSIX_BARRIERS		200809L
+#define _POSIX_READER_WRITER_LOCKS 200809L
+#define _POSIX_TIMEOUTS		200809L
+#define _POSIX_MAPPED_FILES	200809L
+#define _POSIX_MEMORY_PROTECTION 200809L
+#define _POSIX_SHARED_MEMORY_OBJECTS 200809L
+#define _POSIX_THREAD_ATTR_STACKSIZE 200809L
+#define _POSIX_THREAD_ATTR_STACKADDR 200809L
+#define _POSIX_THREAD_PROCESS_SHARED 200809L
+#define _POSIX_MONOTONIC_CLOCK	200809L
+#define _POSIX_CLOCK_SELECTION	200809L
+#define _POSIX_SPAWN		200809L
 #define _POSIX_SAVED_IDS	1
 #define _POSIX_NO_TRUNC		1
 #define _POSIX_VDISABLE		'\0'
@@ -68,6 +84,7 @@ _Noreturn void _exit(int status);
 
 pid_t getpid(void);
 pid_t gettid(void);
+int getpagesize(void);
 pid_t getppid(void);
 pid_t getpgrp(void);
 pid_t getpgid(pid_t pid);
@@ -95,6 +112,7 @@ int lockf(int fd, int cmd, off_t len);
 #define F_TEST	3
 int getgroups(int size, gid_t list[]);
 char *getlogin(void);
+int getlogin_r(char *name, size_t size);
 
 int chdir(const char *path);
 int fchdir(int fd);

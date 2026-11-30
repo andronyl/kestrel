@@ -132,3 +132,23 @@ fail:
 	errno = ENOMEM;
 	return -1;
 }
+
+int readdir_r(DIR *restrict d, struct dirent *restrict entry,
+    struct dirent **restrict result)
+{
+	int saved = errno;
+	struct dirent *e;
+
+	errno = 0;
+	e = readdir(d);
+	if (!e && errno) {
+		int err = errno;
+		errno = saved;
+		return err;
+	}
+	errno = saved;
+	if (e)
+		memcpy(entry, e, sizeof(*entry));
+	*result = e ? entry : NULL;
+	return 0;
+}

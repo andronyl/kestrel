@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Stands in for a package's config.sub (kept as config.sub.orig) so that
+# the i686-pc-kestrel triple is understood whatever the package's age.
+case $1 in
+*kestrel*) echo i686-pc-kestrel; exit 0 ;;
+esac
+exec "$(dirname "$0")/config.sub.orig" "$@"

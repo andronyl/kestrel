@@ -51,6 +51,30 @@ struct sockaddr_in6 {
 #define INET_ADDRSTRLEN		16
 #define INET6_ADDRSTRLEN	46
 
+#define IN6ADDR_ANY_INIT	{ { { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 } } }
+#define IN6ADDR_LOOPBACK_INIT	{ { { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1 } } }
+
+#define IN6_IS_ADDR_UNSPECIFIED(a) \
+	((a)->__in6_u.__s6_addr32[0] == 0 && (a)->__in6_u.__s6_addr32[1] == 0 && \
+	 (a)->__in6_u.__s6_addr32[2] == 0 && (a)->__in6_u.__s6_addr32[3] == 0)
+#define IN6_IS_ADDR_LOOPBACK(a) \
+	((a)->__in6_u.__s6_addr32[0] == 0 && (a)->__in6_u.__s6_addr32[1] == 0 && \
+	 (a)->__in6_u.__s6_addr32[2] == 0 && \
+	 (a)->__in6_u.__s6_addr32[3] == __builtin_bswap32(1))
+#define IN6_IS_ADDR_V4MAPPED(a) \
+	((a)->__in6_u.__s6_addr32[0] == 0 && (a)->__in6_u.__s6_addr32[1] == 0 && \
+	 (a)->__in6_u.__s6_addr32[2] == __builtin_bswap32(0xffff))
+#define IN6_IS_ADDR_V4COMPAT(a) \
+	((a)->__in6_u.__s6_addr32[0] == 0 && (a)->__in6_u.__s6_addr32[1] == 0 && \
+	 (a)->__in6_u.__s6_addr32[2] == 0 && \
+	 __builtin_bswap32((a)->__in6_u.__s6_addr32[3]) > 1)
+#define IN6_IS_ADDR_LINKLOCAL(a) \
+	((a)->s6_addr[0] == 0xfe && ((a)->s6_addr[1] & 0xc0) == 0x80)
+#define IN6_IS_ADDR_SITELOCAL(a) \
+	((a)->s6_addr[0] == 0xfe && ((a)->s6_addr[1] & 0xc0) == 0xc0)
+#define IN6_IS_ADDR_MULTICAST(a)	((a)->s6_addr[0] == 0xff)
+#define IN_LOOPBACKNET		127
+
 extern const struct in6_addr in6addr_any;
 extern const struct in6_addr in6addr_loopback;
 

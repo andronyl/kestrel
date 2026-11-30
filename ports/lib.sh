@@ -4,6 +4,10 @@
 # is a directory with a port.sh that sets NAME, VERSION, URL and SHA256
 # and defines build() and install(); this file does the rest.
 #
+# Libraries are installed twice: into the sysroot, so that later ports
+# can build against them, and into the system image.  The image leaves
+# out headers, static libraries and other development files.
+#
 # Usage: sh ports/lib.sh ports/<name>
 
 set -eu
@@ -17,13 +21,25 @@ sysroot=$top/build/sysroot		# libraries for building other ports
 toolchain=$top/toolchain
 
 export CC="$toolchain/kestrel-cc"
+export CXX="$toolchain/kestrel-c++"
 export AR="$toolchain/kestrel-ar"
 export RANLIB="$toolchain/kestrel-ranlib"
+export STRIP=llvm-strip
 export CFLAGS="-O2"
+export CXXFLAGS="-O2"
 export KESTREL_SYSROOT="$sysroot"
+export CONFIG_SITE="$toolchain/config.site"
+
+# pkg-config looks only in the sysroot, and prefixes the paths it prints.
+export PKG_CONFIG=pkg-config
+export PKG_CONFIG_PATH=
+export PKG_CONFIG_LIBDIR="$sysroot/usr/lib/pkgconfig:$sysroot/usr/share/pkgconfig"
+export PKG_CONFIG_SYSROOT_DIR="$sysroot"
+
 CMAKE_TOOLCHAIN="$toolchain/kestrel.cmake"
 HOST=i686-pc-kestrel
 BUILD=$(uname -m)-pc-linux-gnu
+JOBS=$(nproc)
 
 msg() {
 	printf '==> %s\n' "$*"
@@ -55,6 +71,102 @@ extract() {
 	done
 }
 
+# Run a command quietly, showing the end of its log if it fails.
+quiet() {
+	log=$src/$1.log
+	shift
+	"$@" > "$log" 2>&1 || {
+		grep -E 'error|Error|ERROR' "$log" | head -30
+		tail -15 "$log"
+		exit 1
+	}
+}
+
+# Teach a GNU build system about Kestrel.  config.sub learns the triple;
+# libtool, which knows nothing of Kestrel, is told to treat it like
+# Linux: ELF shared libraries, lib<name>.so.<version>, -fPIC.
+gnu_prepare() {
+	find . -name config.sub | while read -r f; do
+		[ -f "$f.orig" ] && continue
+		mv "$f" "$f.orig"
+		cp "$toolchain/config.sub" "$f"
+	done
+	# Keep the timestamps, or make would want to rerun autoconf.
+	find . -name configure | while read -r f; do
+		cp -p "$f" "$f.stamp"
+		sed -i 's/\(^\|[ (|]\)linux\*\([ |)]\)/\1linux* | kestrel*\2/g' "$f"
+		touch -r "$f.stamp" "$f"
+		rm "$f.stamp"
+	done
+}
+
+# ./configure for Kestrel, building shared libraries.
+gnu_configure() {
+	gnu_prepare
+	quiet configure ./configure --host=$HOST --build=$BUILD --prefix=/usr \
+	    --sysconfdir=/etc --localstatedir=/var --disable-static \
+	    --enable-shared "$@"
+}
+
+gnu_make() {
+	quiet make make -j"$JOBS" "$@"
+}
+
+# Install into the sysroot and the image.
+gnu_install() {
+	quiet install-sysroot make DESTDIR="$sysroot" install "$@"
+	quiet install-image make DESTDIR="$destdir" install "$@"
+	tidy
+}
+
+# Meson, with a cross file describing Kestrel.
+meson_build() {
+	cat > "$work/kestrel-cross.ini" <<EOT
+[binaries]
+c = '$CC'
+cpp = '$CXX'
+ar = '$AR'
+strip = 'llvm-strip'
+pkg-config = 'pkg-config'
+
+[properties]
+sys_root = '$sysroot'
+pkg_config_libdir = '$PKG_CONFIG_LIBDIR'
+needs_exe_wrapper = true
+
+[host_machine]
+system = 'kestrel'
+cpu_family = 'x86'
+cpu = 'i686'
+endian = 'little'
+EOT
+	quiet meson-setup meson setup out --cross-file "$work/kestrel-cross.ini" \
+	    --prefix=/usr --libdir=lib --sysconfdir=/etc --localstatedir=/var \
+	    --buildtype=release -Ddefault_library=shared --wrap-mode=nodownload \
+	    "$@"
+	quiet ninja ninja -C out -j"$JOBS"
+}
+
+meson_install() {
+	quiet install-sysroot env DESTDIR="$sysroot" meson install -C out \
+	    --no-rebuild
+	quiet install-image env DESTDIR="$destdir" meson install -C out \
+	    --no-rebuild
+	tidy
+}
+
+# libtool archives name absolute host paths: drop them.  Strip what goes
+# into the image.
+tidy() {
+	find "$sysroot" "$destdir" -name '*.la' -delete
+	find "$destdir" -type f \( -name '*.so*' -o -perm -u+x \) |
+	    while read -r f; do
+		case $(head -c 4 "$f" | od -An -c | tr -d ' ') in
+		177ELF) llvm-strip --strip-unneeded "$f" 2>/dev/null || true ;;
+		esac
+	done
+}
+
 . "$portdir/port.sh"
 
 msg "building $NAME $VERSION"
@@ -65,7 +177,7 @@ build
 mkdir -p "$destdir"
 install
 # Record what is installed in the image (fastfetch counts these).  Ports
-# that only provide libraries for building others set BUILD_ONLY=yes.
+# that only provide files for building others set BUILD_ONLY=yes.
 if [ "${BUILD_ONLY:-no}" != yes ]; then
 	mkdir -p "$destdir/var/db/ports"
 	echo "$VERSION" > "$destdir/var/db/ports/$NAME"

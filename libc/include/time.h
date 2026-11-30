@@ -39,6 +39,8 @@ size_t strftime(char *restrict s, size_t max, const char *restrict fmt,
     const struct tm *restrict tm);
 char *asctime(const struct tm *tm);
 char *ctime(const time_t *t);
+char *asctime_r(const struct tm *restrict tm, char *restrict buf);
+char *ctime_r(const time_t *t, char *buf);
 void tzset(void);
 
 extern char *tzname[2];

@@ -4,6 +4,7 @@
  * names, or for the environment's choice when that is C, succeed;
  * anything else fails, as setlocale() should for an unknown locale.
  */
+#include <errno.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <locale.h>
@@ -56,6 +57,56 @@ char *setlocale(int category, const char *locale)
 	if (category == LC_CTYPE || category == LC_ALL)
 		__ctype_utf8 = utf8;
 	return utf8 ? "C.UTF-8" : "C";
+}
+
+/*
+ * Locale objects.  Both locales are static objects, so there is nothing
+ * to allocate.  A thread's uselocale() choice is remembered, but the
+ * character functions follow the global locale.
+ */
+struct __locale {
+	bool	utf8;
+};
+
+static struct __locale c_locale = { false }, utf8_locale = { true };
+
+locale_t newlocale(int mask, const char *name, locale_t base)
+{
+	(void)base;
+	if (mask & ~LC_ALL_MASK) {
+		errno = EINVAL;
+		return NULL;
+	}
+	if (!*name)
+		name = from_environment(LC_CTYPE);
+	if (is_c_utf8(name))
+		return &utf8_locale;
+	if (is_c(name))
+		return &c_locale;
+	errno = ENOENT;
+	return NULL;
+}
+
+locale_t duplocale(locale_t loc)
+{
+	if (loc == LC_GLOBAL_LOCALE)
+		return __ctype_utf8 ? &utf8_locale : &c_locale;
+	return loc;
+}
+
+void freelocale(locale_t loc)
+{
+	(void)loc;
+}
+
+locale_t uselocale(locale_t loc)
+{
+	static __thread locale_t current = LC_GLOBAL_LOCALE;
+	locale_t old = current;
+
+	if (loc)
+		current = loc;
+	return old;
 }
 
 struct lconv *localeconv(void)
