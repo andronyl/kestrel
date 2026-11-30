@@ -209,6 +209,35 @@ static int exec_script(const char *path, const char *hdr, size_t len,
 	return err;
 }
 
+/* The path as /proc/<pid>/exe shows it; NULL if memory is short. */
+static char *absolute_path(const char *path)
+{
+	size_t len = strlen(path);
+	char *buf;
+
+	if (path[0] == '/') {
+		if ((buf = kmalloc(len + 1)))
+			memcpy(buf, path, len + 1);
+		return buf;
+	}
+	if (!(buf = kmalloc(PATH_MAX)))
+		return NULL;
+	if (vfs_getcwd(current->cwd, buf, PATH_MAX) < 0 ||
+	    strlen(buf) + len + 2 > PATH_MAX) {
+		kfree(buf);
+		return NULL;
+	}
+	if (path[0] == '.' && path[1] == '/') {
+		path += 2;
+		len -= 2;
+	}
+	size_t pos = strlen(buf);
+	if (pos > 1)
+		buf[pos++] = '/';
+	memcpy(buf + pos, path, len + 1);
+	return buf;
+}
+
 static int exec_file(const char *path, char *const argv[],
     char *const envp[], int depth)
 {
@@ -217,6 +246,7 @@ static int exec_file(const char *path, char *const argv[],
 	struct elf32_phdr *ph = NULL;
 	struct addrspace nas = { 0 };
 	uintptr_t brk = 0, sp;
+	char *exe;
 	ssize_t n;
 	int err;
 
@@ -280,17 +310,20 @@ static int exec_file(const char *path, char *const argv[],
 	err = build_stack(&nas, argv, envp, eh.e_entry, &sp);
 	if (err)
 		goto out;
+	exe = absolute_path(path);
 
 	/* Point of no return. */
 	struct proc *p = current;
 	struct addrspace old = p->as;
 	p->as = nas;
 	p->as.heap_start = p->as.brk = ALIGN_UP(brk, PAGE_SIZE);
+	p->as.stack_size = MIN(rlimit_cur(p, RLIMIT_STACK), (uint64_t)USTACK_MAX);
 	nas.pgdir = NULL;
 	as_activate(&p->as);
 	as_destroy(&old);
 
 	proc_set_name(p, path);
+	proc_set_exe(p, exe);
 	fd_close_on_exec(p);
 	signal_exec_reset(p);
 	fpu_reset(p);

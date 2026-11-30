@@ -127,8 +127,10 @@ long sys_getppid(void)
 
 long sys_brk(uintptr_t addr)
 {
-	if (addr)
-		as_set_brk(&current->as, addr);
+	struct addrspace *as = &current->as;
+
+	if (addr && addr - as->heap_start <= rlimit_cur(current, RLIMIT_DATA))
+		as_set_brk(as, addr);
 	return current->as.brk;
 }
 

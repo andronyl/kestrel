@@ -237,3 +237,9 @@ void *krealloc(void *p, size_t n)
 	kfree(p);
 	return q;
 }
+
+void kheap_stats(size_t *total, size_t *used)
+{
+	*total = heap_end - heap_start;
+	*used = heap_used;
+}

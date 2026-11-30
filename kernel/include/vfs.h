@@ -37,6 +37,12 @@ struct inode_ops {
 	/* Regular file operations */
 	int (*truncate)(struct inode *ino, off_t len);
 
+	/*
+	 * Opening the inode yields an existing open file (/dev/fd/N), or an
+	 * ERR_PTR.  Takes precedence over file_ops->open.
+	 */
+	struct file *(*open_existing)(struct inode *ino);
+
 	/* Called when the last reference to an unlinked inode is dropped. */
 	void (*evict)(struct inode *ino);
 };
@@ -49,6 +55,8 @@ struct file_ops {
 	/* Fills buf with struct __k_dirent records; returns bytes used. */
 	ssize_t (*readdir)(struct file *f, void *buf, size_t n);
 	int (*ioctl)(struct file *f, unsigned long req, void *arg);
+	/* POLL* bits that are ready now; absent means always ready. */
+	int (*poll)(struct file *f);
 };
 
 struct inode {
@@ -68,6 +76,7 @@ struct inode {
 	void		*priv;
 
 	struct pipe	*pipe;		/* FIFO state while open */
+	struct file_lock *locks;	/* fcntl() record locks */
 
 	/* Mount points */
 	struct inode	*mounted;	/* root of the fs mounted on us */
@@ -103,7 +112,17 @@ void iput(struct inode *ino);
 void inode_touch(struct inode *ino, bool atime, bool mtime, bool ctime);
 int inode_permission(struct inode *ino, int mask);
 void inode_unlinked(struct inode *ino);
-void vfs_mount(struct inode *mountpoint, struct inode *root);
+void vfs_mount(struct inode *mountpoint, struct inode *root, const char *path,
+    const char *type);
+
+struct mount_info {
+	const char	*path;
+	const char	*type;
+	dev_t		dev;
+};
+const struct mount_info *vfs_mounts(size_t *count);
+struct __k_statvfs;
+void vfs_statvfs(struct inode *ino, struct __k_statvfs *st);
 void vfs_now(struct __k_timespec *ts);
 
 /* Lookup flags */
@@ -136,8 +155,14 @@ int fd_close(struct proc *p, int fd);
 void fd_close_all(struct proc *p);
 void fd_close_on_exec(struct proc *p);
 
+/* lock.c */
+struct __k_flock;
+int lock_fcntl(struct file *f, int cmd, struct __k_flock *fl);
+void lock_release(struct inode *ino, pid_t pid);
+
 /* tmpfs.c */
 struct inode *tmpfs_create_root(void);
+size_t tmpfs_inode_count(void);
 
 /* devfs.c */
 struct inode *devfs_create_root(void);

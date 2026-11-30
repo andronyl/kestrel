@@ -83,9 +83,16 @@ long sys_clock_gettime(int clk, struct __k_timespec *uts)
 		clock_realtime(&ts);
 		break;
 	case CLOCK_MONOTONIC:
+	case CLOCK_BOOTTIME:
 		ts.tv_sec = t / HZ;
 		ts.tv_nsec = (t % HZ) * NSEC_PER_TICK;
 		break;
+	case CLOCK_PROCESS_CPUTIME_ID: {
+		uint32_t cpu = current->utime + current->stime;
+		ts.tv_sec = cpu / HZ;
+		ts.tv_nsec = (cpu % HZ) * NSEC_PER_TICK;
+		break;
+	}
 	default:
 		return -EINVAL;
 	}

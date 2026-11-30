@@ -106,16 +106,21 @@ static int exception_signal(int trapno)
 	}
 }
 
-/*
- * A fault in user mode gets a signal that cannot be blocked or ignored:
- * returning to the faulting instruction would just fault again.
- */
-static void force_signal(struct proc *p, int sig)
+static int exception_code(int trapno)
 {
-	p->sig_blocked &= ~SIGBIT(sig);
-	if (p->sig_actions[sig].sa_handler == __SIG_IGN)
-		p->sig_actions[sig].sa_handler = __SIG_DFL;
-	signal_send(p, sig);
+	switch (trapno) {
+	case T_DIVIDE:	return FPE_INTDIV;
+	case T_FPERR:
+	case T_SIMDERR:	return FPE_FLTINV;
+	case T_BRKPT:	return TRAP_BRKPT;
+	case T_DEBUG:	return TRAP_TRACE;
+	case T_ILLOP:	return ILL_ILLOPC;
+	case T_DEVICE:	return ILL_COPROC;
+	case T_ALIGN:	return BUS_ADRALN;
+	case T_SEGNP:
+	case T_STACK:	return BUS_ADRERR;
+	default:	return SI_KERNEL;
+	}
 }
 
 static void page_fault(struct trapframe *tf)
@@ -130,7 +135,9 @@ static void page_fault(struct trapframe *tf)
 	if (trap_from_user(tf)) {
 		printk("%s[%d]: segfault at %08x eip %08x esp %08x err %x\n",
 		    current->name, current->pid, va, tf->eip, tf->esp, tf->err);
-		force_signal(current, SIGSEGV);
+		/* Error code bit 0: the page was present, so access was denied. */
+		signal_force(current, SIGSEGV, (tf->err & 1) ? SEGV_ACCERR :
+		    SEGV_MAPERR, va);
 		return;
 	}
 	printk("kernel page fault at %08x (%s)\n", va,
@@ -162,7 +169,8 @@ void trap(struct trapframe *tf)
 	} else if (user) {
 		printk("%s[%d]: trap %u at eip %08x\n", current->name,
 		    current->pid, tf->trapno, tf->eip);
-		force_signal(current, exception_signal(tf->trapno));
+		signal_force(current, exception_signal(tf->trapno),
+		    exception_code(tf->trapno), tf->eip);
 	} else {
 		const char *name = tf->trapno < ARRAY_SIZE(exception_names) ?
 		    exception_names[tf->trapno] : "unknown";

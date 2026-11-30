@@ -19,6 +19,8 @@ struct __k_tms {
 
 #define CLOCK_REALTIME		0
 #define CLOCK_MONOTONIC		1
+#define CLOCK_PROCESS_CPUTIME_ID 2
+#define CLOCK_BOOTTIME		7	/* the same as CLOCK_MONOTONIC: no suspend */
 
 /* Resolution of times() and of the scheduler tick. */
 #define __K_CLK_TCK		100

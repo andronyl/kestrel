@@ -44,6 +44,7 @@ int as_create(struct addrspace *as)
 	    (PGDIR_ENTRIES - KERNEL_PDE) * sizeof(pde_t));
 	as->heap_start = 0;
 	as->brk = 0;
+	as->stack_size = USTACK_MAX;
 	return 0;
 }
 
@@ -144,6 +145,7 @@ int as_clone(struct addrspace *dst, struct addrspace *src)
 		return err;
 	dst->heap_start = src->heap_start;
 	dst->brk = src->brk;
+	dst->stack_size = src->stack_size;
 
 	for (unsigned i = 0; i < KERNEL_PDE; i++) {
 		if (!(src->pgdir[i] & PTE_P))
@@ -176,7 +178,7 @@ static bool in_demand_zero_region(struct addrspace *as, uintptr_t va)
 {
 	if (va >= as->heap_start && va < as->brk)
 		return true;
-	return va >= USTACK_TOP - USTACK_MAX && va < USTACK_TOP;
+	return va >= USTACK_TOP - as->stack_size && va < USTACK_TOP;
 }
 
 /*

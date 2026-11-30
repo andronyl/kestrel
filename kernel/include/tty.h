@@ -44,6 +44,7 @@ int tty_open(struct tty *tty, struct file *f);
 ssize_t tty_read(struct file *f, void *buf, size_t n, off_t *off);
 ssize_t tty_write(struct file *f, const void *buf, size_t n, off_t *off);
 int tty_ioctl(struct file *f, unsigned long req, void *arg);
+int tty_poll(struct file *f);
 
 /* dev/console.c */
 extern struct tty console_tty;

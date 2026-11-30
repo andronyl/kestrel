@@ -100,11 +100,11 @@ static int devtty_open(struct inode *ino, struct file *f)
 
 static const struct file_ops console_fops = {
 	.open = console_open, .read = tty_read, .write = tty_write,
-	.ioctl = tty_ioctl,
+	.ioctl = tty_ioctl, .poll = tty_poll,
 };
 static const struct file_ops devtty_fops = {
 	.open = devtty_open, .read = tty_read, .write = tty_write,
-	.ioctl = tty_ioctl,
+	.ioctl = tty_ioctl, .poll = tty_poll,
 };
 
 static struct chrdev devices[] = {
@@ -118,6 +118,21 @@ static struct chrdev devices[] = {
 };
 
 static struct inode *devfs_root;
+static struct inode *fd_link;	/* /dev/fd -> /proc/self/fd */
+
+static ssize_t fd_link_readlink(struct inode *ino, char *buf, size_t len)
+{
+	static const char target[] = "/proc/self/fd";
+	size_t n = MIN(len, sizeof(target) - 1);
+
+	(void)ino;
+	memcpy(buf, target, n);
+	return n;
+}
+
+static const struct inode_ops fd_link_iops = {
+	.readlink = fd_link_readlink,
+};
 
 const struct file_ops *chrdev_fops(dev_t rdev)
 {
@@ -133,6 +148,10 @@ static int devfs_lookup(struct inode *dir, const char *name, size_t len,
 	if (len == 2 && name[0] == '.' && name[1] == '.') {
 		/* Only reached for an unmounted devfs. */
 		*out = iget(dir);
+		return 0;
+	}
+	if (len == 2 && name[0] == 'f' && name[1] == 'd') {
+		*out = iget(fd_link);
 		return 0;
 	}
 	for (size_t i = 0; i < ARRAY_SIZE(devices); i++) {
@@ -167,6 +186,10 @@ static ssize_t devfs_readdir(struct file *f, void *buf, size_t len)
 		} else if ((size_t)(pos - 2) < ARRAY_SIZE(devices)) {
 			name = devices[pos - 2].name;
 			ino = devices[pos - 2].inode->ino;
+		} else if ((size_t)(pos - 2) == ARRAY_SIZE(devices)) {
+			name = "fd";
+			ino = fd_link->ino;
+			type = DT_LNK;
 		} else {
 			break;
 		}
@@ -204,6 +227,13 @@ struct inode *devfs_create_root(void)
 	devfs_root->nlink = 2;
 	devfs_root->iops = &devfs_dir_iops;
 	devfs_root->fops = &devfs_dir_fops;
+
+	fd_link = inode_alloc(DEV_DEVFS, S_IFLNK | 0777);
+	if (!fd_link)
+		panic("devfs: out of memory");
+	fd_link->nlink = 1;
+	fd_link->size = 13;
+	fd_link->iops = &fd_link_iops;
 
 	for (size_t i = 0; i < ARRAY_SIZE(devices); i++) {
 		struct inode *ino = inode_alloc(DEV_DEVFS,

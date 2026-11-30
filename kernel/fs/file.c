@@ -76,6 +76,17 @@ ssize_t file_write(struct file *f, const void *buf, size_t n)
 	if ((f->flags & O_APPEND) && S_ISREG(f->inode->mode))
 		f->offset = f->inode->size;
 	off_t off = f->offset;
+
+	/* RLIMIT_FSIZE; the kernel's own writes (at boot) have no limit. */
+	if (current && S_ISREG(f->inode->mode)) {
+		uint64_t limit = rlimit_cur(current, RLIMIT_FSIZE);
+		if ((uint64_t)off >= limit && n > 0) {
+			signal_send(current, SIGXFSZ);
+			return -EFBIG;
+		}
+		if ((uint64_t)off + n > limit)
+			n = limit - off;
+	}
 	ssize_t ret = f->fops->write(f, buf, n, &off);
 	if (ret >= 0)
 		f->offset = off;
@@ -97,7 +108,9 @@ ssize_t kernel_read(struct inode *ino, void *buf, size_t n, off_t off)
 
 int fd_alloc(struct proc *p, struct file *f, int min, int fdflags)
 {
-	for (int fd = min; fd < OPEN_MAX; fd++) {
+	int limit = MIN(rlimit_cur(p, RLIMIT_NOFILE), (uint64_t)OPEN_MAX);
+
+	for (int fd = min; fd < limit; fd++) {
 		if (!p->files[fd]) {
 			p->files[fd] = f;
 			p->fd_flags[fd] = fdflags;
@@ -122,6 +135,9 @@ int fd_close(struct proc *p, int fd)
 		return -EBADF;
 	p->files[fd] = NULL;
 	p->fd_flags[fd] = 0;
+	/* Closing any descriptor for a file drops the process's locks on it. */
+	if (f->inode->locks)
+		lock_release(f->inode, p->pid);
 	file_put(f);
 	return 0;
 }

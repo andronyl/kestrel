@@ -74,7 +74,28 @@
 #define SYS_mknod		62
 #define SYS_chown		63
 #define SYS_fchown		64
+#define SYS_poll		65
+#define SYS_getrlimit		66
+#define SYS_setrlimit		67
+#define SYS_getrusage		68
+#define SYS_setreuid		69
+#define SYS_setregid		70
+#define SYS_statvfs		71
+#define SYS_fstatvfs		72
+#define SYS_openat		73
+#define SYS_fstatat		74
+#define SYS_faccessat		75
+#define SYS_mkdirat		76
+#define SYS_mknodat		77
+#define SYS_unlinkat		78
+#define SYS_renameat		79
+#define SYS_linkat		80
+#define SYS_symlinkat		81
+#define SYS_readlinkat		82
+#define SYS_fchmodat		83
+#define SYS_fchownat		84
+#define SYS_utimensat		85
 
-#define NR_SYSCALLS		65
+#define NR_SYSCALLS		86
 
 #endif

@@ -5,8 +5,12 @@
  *
  *   /proc/uptime         seconds since boot
  *   /proc/meminfo        physical memory usage
+ *   /proc/mounts         mounted file systems, as "dev dir type opts 0 0"
  *   /proc/self           symbolic link to the caller's directory
  *   /proc/<pid>/stat     one line describing the process
+ *   /proc/<pid>/exe      symbolic link to the program the process runs
+ *   /proc/<pid>/fd/<n>   the process's open files; opening one gives a
+ *                        duplicate of that open file (as /dev/fd does)
  *
  * Inodes are made up on lookup and freed when the last reference goes,
  * so nothing has to be updated when processes come and go.
@@ -21,21 +25,30 @@ enum proc_node {
 	PN_ROOT,
 	PN_UPTIME,
 	PN_MEMINFO,
+	PN_MOUNTS,
 	PN_SELF,
 	PN_PID_DIR,
 	PN_PID_STAT,
+	PN_FD_DIR,
+	PN_FD,
+	PN_EXE,
 };
 
 #define TEXT_MAX	512
 
 static struct inode *proc_root;
-static const struct inode_ops dir_iops, file_iops;
+static const struct inode_ops dir_iops, file_iops, fd_iops;
 static const struct file_ops dir_fops, file_fops;
 
-/* The node kind lives in rdev and the pid in priv. */
+/* rdev holds the node kind and, for PN_FD, the descriptor; priv the pid. */
 static enum proc_node kind(struct inode *ino)
 {
-	return (enum proc_node)ino->rdev;
+	return (enum proc_node)(ino->rdev & 0xff);
+}
+
+static int node_fd(struct inode *ino)
+{
+	return ino->rdev >> 8;
 }
 
 static pid_t node_pid(struct inode *ino)
@@ -43,12 +56,21 @@ static pid_t node_pid(struct inode *ino)
 	return (pid_t)(uintptr_t)ino->priv;
 }
 
-static ino_t make_ino(enum proc_node k, pid_t pid)
+static ino_t make_ino(enum proc_node k, pid_t pid, int fd)
 {
-	return 0x10000000u | ((ino_t)pid << 4) | k;
+	return 0x10000000u | ((ino_t)pid << 12) | ((ino_t)fd << 4) | k;
 }
 
-static struct inode *new_node(enum proc_node k, pid_t pid)
+static struct file *proc_file(pid_t pid, int fd)
+{
+	struct proc *p = proc_find(pid);
+
+	if (!p || fd < 0 || fd >= OPEN_MAX)
+		return NULL;
+	return p->files[fd];
+}
+
+static struct inode *new_node(enum proc_node k, pid_t pid, int fd)
 {
 	mode_t mode;
 
@@ -56,7 +78,15 @@ static struct inode *new_node(enum proc_node k, pid_t pid)
 	case PN_PID_DIR:
 		mode = S_IFDIR | 0555;
 		break;
+	case PN_FD_DIR:
+		mode = S_IFDIR | 0500;
+		break;
+	case PN_FD:
+		/* Looks like what it refers to, as fstat() would show. */
+		mode = proc_file(pid, fd)->inode->mode;
+		break;
 	case PN_SELF:
+	case PN_EXE:
 		mode = S_IFLNK | 0777;
 		break;
 	default:
@@ -67,14 +97,16 @@ static struct inode *new_node(enum proc_node k, pid_t pid)
 	struct inode *ino = inode_alloc(DEV_PROCFS, mode);
 	if (!ino)
 		return NULL;
-	ino->ino = make_ino(k, pid);
-	ino->rdev = k;
+	ino->ino = make_ino(k, pid, fd);
+	ino->rdev = k | (fd << 8);
 	ino->priv = (void *)(uintptr_t)pid;
 	ino->nlink = 0;		/* freed when the last reference is dropped */
 	ino->uid = ino->gid = 0;
-	if (k == PN_PID_DIR) {
+	if (k == PN_PID_DIR || k == PN_FD_DIR) {
 		ino->iops = &dir_iops;
 		ino->fops = &dir_fops;
+	} else if (k == PN_FD) {
+		ino->iops = &fd_iops;
 	} else {
 		ino->iops = &file_iops;
 		ino->fops = &file_fops;
@@ -109,22 +141,45 @@ static int proc_lookup(struct inode *dir, const char *name, size_t len,
 	if (dir == proc_root) {
 		pid_t pid;
 		if (name_is(name, len, "uptime"))
-			ino = new_node(PN_UPTIME, 0);
+			ino = new_node(PN_UPTIME, 0, 0);
 		else if (name_is(name, len, "meminfo"))
-			ino = new_node(PN_MEMINFO, 0);
+			ino = new_node(PN_MEMINFO, 0, 0);
+		else if (name_is(name, len, "mounts"))
+			ino = new_node(PN_MOUNTS, 0, 0);
 		else if (name_is(name, len, "self"))
-			ino = new_node(PN_SELF, 0);
+			ino = new_node(PN_SELF, 0, 0);
 		else if ((pid = parse_pid(name, len)) > 0 && proc_find(pid))
-			ino = new_node(PN_PID_DIR, pid);
+			ino = new_node(PN_PID_DIR, pid, 0);
 		else
 			return -ENOENT;
 	} else if (name_is(name, len, "..")) {
+		if (kind(dir) == PN_FD_DIR) {
+			ino = new_node(PN_PID_DIR, node_pid(dir), 0);
+			if (!ino)
+				return -ENOMEM;
+			*out = ino;
+			return 0;
+		}
 		*out = iget(proc_root);
 		return 0;
+	} else if (kind(dir) == PN_FD_DIR) {
+		int fd = parse_pid(name, len);
+		if (fd < 0 || !proc_file(node_pid(dir), fd))
+			return -ENOENT;
+		ino = new_node(PN_FD, node_pid(dir), fd);
 	} else if (name_is(name, len, "stat")) {
 		if (!proc_find(node_pid(dir)))
 			return -ENOENT;
-		ino = new_node(PN_PID_STAT, node_pid(dir));
+		ino = new_node(PN_PID_STAT, node_pid(dir), 0);
+	} else if (name_is(name, len, "exe")) {
+		struct proc *p = proc_find(node_pid(dir));
+		if (!p || !p->exe)
+			return -ENOENT;
+		ino = new_node(PN_EXE, node_pid(dir), 0);
+	} else if (name_is(name, len, "fd")) {
+		if (!proc_find(node_pid(dir)))
+			return -ENOENT;
+		ino = new_node(PN_FD_DIR, node_pid(dir), 0);
 	} else {
 		return -ENOENT;
 	}
@@ -137,13 +192,21 @@ static int proc_lookup(struct inode *dir, const char *name, size_t len,
 static ssize_t proc_readlink(struct inode *ino, char *buf, size_t len)
 {
 	char tmp[16];
-	int n;
+	const char *target = tmp;
+	size_t n;
 
-	if (kind(ino) != PN_SELF || !current)
+	if (kind(ino) == PN_SELF && current) {
+		snprintf(tmp, sizeof(tmp), "%d", current->pid);
+	} else if (kind(ino) == PN_EXE) {
+		struct proc *p = proc_find(node_pid(ino));
+		if (!p || !p->exe)
+			return -ENOENT;
+		target = p->exe;
+	} else {
 		return -EINVAL;
-	n = snprintf(tmp, sizeof(tmp), "%d", current->pid);
-	n = MIN((size_t)n, len);
-	memcpy(buf, tmp, n);
+	}
+	n = MIN(strlen(target), len);
+	memcpy(buf, target, n);
 	return n;
 }
 
@@ -190,6 +253,15 @@ static int render(struct inode *ino, char *buf)
 		uint64_t t = ticks;
 		return snprintf(buf, TEXT_MAX, "%u.%02u\n",
 		    (unsigned)(t / HZ), (unsigned)(t % HZ) * (100 / HZ));
+	}
+	case PN_MOUNTS: {
+		size_t n, len = 0;
+		const struct mount_info *m = vfs_mounts(&n);
+		for (size_t i = 0; i < n && len < TEXT_MAX; i++)
+			len += snprintf(buf + len, TEXT_MAX - len,
+			    "%s %s %s %s 0 0\n", m[i].type, m[i].path, m[i].type,
+			    m[i].dev == DEV_PROCFS ? "ro,nosuid" : "rw");
+		return len;
 	}
 	case PN_MEMINFO:
 		return snprintf(buf, TEXT_MAX,
@@ -260,8 +332,8 @@ static size_t emit(char *buf, size_t space, ino_t ino, off_t off,
 }
 
 /*
- * Root offsets: 0 ".", 1 "..", 2 uptime, 3 meminfo, 4 self, then 5 + i
- * for process table slot i.
+ * Root offsets: 0 ".", 1 "..", 2 uptime, 3 meminfo, 4 mounts, 5 self,
+ * then 6 + i for process table slot i.
  */
 static ssize_t proc_readdir(struct file *f, void *out, size_t len)
 {
@@ -272,7 +344,24 @@ static ssize_t proc_readdir(struct file *f, void *out, size_t len)
 	char name[16];
 
 	for (;; pos++) {
-		if (dir != proc_root) {
+		if (kind(dir) == PN_FD_DIR) {
+			pid_t pid = node_pid(dir);
+			if (pos == 0)
+				n = emit(buf + used, len - used, dir->ino, 1,
+				    DT_DIR, ".");
+			else if (pos == 1)
+				n = emit(buf + used, len - used,
+				    make_ino(PN_PID_DIR, pid, 0), 2, DT_DIR, "..");
+			else if (pos - 2 < OPEN_MAX) {
+				if (!proc_file(pid, pos - 2))
+					continue;
+				snprintf(name, sizeof(name), "%d", (int)(pos - 2));
+				n = emit(buf + used, len - used,
+				    make_ino(PN_FD, pid, pos - 2), pos + 1,
+				    DT_UNKNOWN, name);
+			} else
+				break;
+		} else if (dir != proc_root) {
 			if (pos == 0)
 				n = emit(buf + used, len - used, dir->ino, 1,
 				    DT_DIR, ".");
@@ -281,8 +370,16 @@ static ssize_t proc_readdir(struct file *f, void *out, size_t len)
 				    2, DT_DIR, "..");
 			else if (pos == 2)
 				n = emit(buf + used, len - used,
-				    make_ino(PN_PID_STAT, node_pid(dir)), 3,
+				    make_ino(PN_PID_STAT, node_pid(dir), 0), 3,
 				    DT_REG, "stat");
+			else if (pos == 3)
+				n = emit(buf + used, len - used,
+				    make_ino(PN_FD_DIR, node_pid(dir), 0), 4,
+				    DT_DIR, "fd");
+			else if (pos == 4)
+				n = emit(buf + used, len - used,
+				    make_ino(PN_EXE, node_pid(dir), 0), 5,
+				    DT_LNK, "exe");
 			else
 				break;
 		} else if (pos == 0) {
@@ -291,21 +388,24 @@ static ssize_t proc_readdir(struct file *f, void *out, size_t len)
 			ino_t up = dir->covered ? dir->covered->ino : dir->ino;
 			n = emit(buf + used, len - used, up, 2, DT_DIR, "..");
 		} else if (pos == 2) {
-			n = emit(buf + used, len - used, make_ino(PN_UPTIME, 0),
+			n = emit(buf + used, len - used, make_ino(PN_UPTIME, 0, 0),
 			    3, DT_REG, "uptime");
 		} else if (pos == 3) {
-			n = emit(buf + used, len - used, make_ino(PN_MEMINFO, 0),
+			n = emit(buf + used, len - used, make_ino(PN_MEMINFO, 0, 0),
 			    4, DT_REG, "meminfo");
 		} else if (pos == 4) {
-			n = emit(buf + used, len - used, make_ino(PN_SELF, 0),
-			    5, DT_LNK, "self");
-		} else if (pos - 5 < NPROC) {
-			struct proc *p = &ptable[pos - 5];
+			n = emit(buf + used, len - used, make_ino(PN_MOUNTS, 0, 0),
+			    5, DT_REG, "mounts");
+		} else if (pos == 5) {
+			n = emit(buf + used, len - used, make_ino(PN_SELF, 0, 0),
+			    6, DT_LNK, "self");
+		} else if (pos - 6 < NPROC) {
+			struct proc *p = &ptable[pos - 6];
 			if (p->state == P_UNUSED || p->state == P_EMBRYO)
 				continue;
 			snprintf(name, sizeof(name), "%d", p->pid);
 			n = emit(buf + used, len - used,
-			    make_ino(PN_PID_DIR, p->pid), pos + 1, DT_DIR, name);
+			    make_ino(PN_PID_DIR, p->pid, 0), pos + 1, DT_DIR, name);
 		} else {
 			break;
 		}
@@ -321,8 +421,19 @@ static const struct inode_ops dir_iops = {
 	.lookup = proc_lookup,
 };
 
+static struct file *proc_open_existing(struct inode *ino)
+{
+	struct file *f = proc_file(node_pid(ino), node_fd(ino));
+
+	return f ? file_get(f) : ERR_PTR(-ENOENT);
+}
+
 static const struct inode_ops file_iops = {
 	.readlink = proc_readlink,
+};
+
+static const struct inode_ops fd_iops = {
+	.open_existing = proc_open_existing,
 };
 
 static const struct file_ops dir_fops = {

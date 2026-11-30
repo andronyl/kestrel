@@ -7,6 +7,8 @@
 #include <proc.h>
 #include <vfs.h>
 
+#include <abi/poll.h>
+
 #define PIPE_SIZE	8192
 #define PIPE_BUF	4096	/* writes up to this size are atomic */
 
@@ -133,6 +135,26 @@ static ssize_t pipe_write(struct file *f, const void *buf, size_t n,
 	return done;
 }
 
+static int pipe_poll(struct file *f)
+{
+	struct pipe *p = f->priv;
+	int mask = 0;
+
+	if (f_readable(f)) {
+		if (p->count)
+			mask |= POLLIN;
+		if (p->writers == 0)
+			mask |= POLLHUP;
+	}
+	if (f_writable(f)) {
+		if (p->readers == 0)
+			mask |= POLLERR;
+		else if (PIPE_SIZE - p->count >= PIPE_BUF)
+			mask |= POLLOUT;
+	}
+	return mask;
+}
+
 static void pipe_release(struct file *f)
 {
 	struct pipe *p = f->priv;
@@ -200,6 +222,7 @@ static const struct file_ops pipe_fops = {
 	.read = pipe_read,
 	.write = pipe_write,
 	.release = pipe_release,
+	.poll = pipe_poll,
 };
 
 static const struct file_ops fifo_fops = {
@@ -207,6 +230,7 @@ static const struct file_ops fifo_fops = {
 	.read = pipe_read,
 	.write = pipe_write,
 	.release = pipe_release,
+	.poll = pipe_poll,
 };
 
 const struct file_ops *pipe_fifo_fops(void)

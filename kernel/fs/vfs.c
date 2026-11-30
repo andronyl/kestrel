@@ -12,6 +12,8 @@
 #include <sys.h>
 #include <vfs.h>
 
+#include <abi/statvfs.h>
+
 struct inode *vfs_root;
 static ino_t next_ino = 1;
 
@@ -24,7 +26,24 @@ static const struct cred *cred(void)
 
 static struct inode *cwd(void)
 {
+	if (current && current->at_base)
+		return current->at_base;
 	return current && current->cwd ? current->cwd : vfs_root;
+}
+
+/* Resolve the second path of rename/link from at_base2, if set. */
+static int lookup_second_parent(const char *path, struct inode **dir,
+    const char **name, size_t *len)
+{
+	struct inode *saved = current ? current->at_base : NULL;
+	int err;
+
+	if (current && current->at_base2)
+		current->at_base = current->at_base2;
+	err = vfs_lookup_parent(path, dir, name, len);
+	if (current)
+		current->at_base = saved;
+	return err;
 }
 
 void vfs_now(struct __k_timespec *ts)
@@ -113,10 +132,24 @@ int inode_permission(struct inode *ino, int mask)
 	return ((bits & mask & 7) == (mask & 7)) ? 0 : -EACCES;
 }
 
-void vfs_mount(struct inode *mountpoint, struct inode *root)
+#define MAX_MOUNTS	8
+
+static struct mount_info mounts[MAX_MOUNTS];
+static size_t nmounts;
+
+void vfs_mount(struct inode *mountpoint, struct inode *root, const char *path,
+    const char *type)
 {
 	mountpoint->mounted = iget(root);
 	root->covered = iget(mountpoint);
+	assert(nmounts < MAX_MOUNTS);
+	mounts[nmounts++] = (struct mount_info){ path, type, root->dev };
+}
+
+const struct mount_info *vfs_mounts(size_t *count)
+{
+	*count = nmounts;
+	return mounts;
 }
 
 void vfs_init(void)
@@ -124,6 +157,32 @@ void vfs_init(void)
 	vfs_root = tmpfs_create_root();
 	if (!vfs_root)
 		panic("vfs: cannot create root file system");
+	mounts[nmounts++] = (struct mount_info){ "/", "tmpfs", DEV_TMPFS };
+}
+
+/*
+ * tmpfs keeps file data on the kernel heap, so its capacity is whatever
+ * of the heap is left.  The pseudo file systems hold no data at all.
+ */
+void vfs_statvfs(struct inode *ino, struct __k_statvfs *st)
+{
+	memset(st, 0, sizeof(*st));
+	st->f_bsize = st->f_frsize = PAGE_SIZE;
+	st->f_namemax = NAME_MAX;
+	st->f_fsid = ino->dev;
+	if (ino->dev == DEV_TMPFS) {
+		size_t total, used;
+		kheap_stats(&total, &used);
+		st->f_blocks = total / PAGE_SIZE;
+		st->f_bfree = st->f_bavail = (total - used) / PAGE_SIZE;
+		/* An inode costs a few hundred bytes of heap. */
+		st->f_ffree = st->f_favail = (total - used) / 256;
+		st->f_files = tmpfs_inode_count() + st->f_ffree;
+	} else if (ino->dev == DEV_PROCFS) {
+		st->f_flag = ST_RDONLY | ST_NOSUID;
+	} else {
+		st->f_flag = ST_NOSUID;
+	}
 }
 
 static bool is_dot(const char *name, size_t len)
@@ -399,6 +458,22 @@ int vfs_open(const char *path, int flags, mode_t mode, struct file **out)
 		err = -ELOOP;
 		goto out;
 	}
+	if (ino->iops && ino->iops->open_existing) {
+		struct file *f = ino->iops->open_existing(ino);
+		if (IS_ERR(f)) {
+			err = PTR_ERR(f);
+			goto out;
+		}
+		/* A duplicate cannot widen the access the original grants. */
+		int have = f->flags & O_ACCMODE;
+		if (acc != have && have != O_RDWR) {
+			file_put(f);
+			err = -EACCES;
+			goto out;
+		}
+		*out = f;
+		goto out;
+	}
 	if ((flags & O_DIRECTORY) && !S_ISDIR(ino->mode)) {
 		err = -ENOTDIR;
 		goto out;
@@ -567,7 +642,7 @@ int vfs_link(const char *oldpath, const char *newpath)
 		iput(target);
 		return -EPERM;
 	}
-	err = vfs_lookup_parent(newpath, &dir, &name, &len);
+	err = lookup_second_parent(newpath, &dir, &name, &len);
 	if (err) {
 		iput(target);
 		return err;
@@ -601,7 +676,7 @@ int vfs_rename(const char *oldpath, const char *newpath)
 	err = vfs_lookup_parent(oldpath, &odir, &oname, &olen);
 	if (err)
 		return err;
-	err = vfs_lookup_parent(newpath, &ndir, &nname, &nlen);
+	err = lookup_second_parent(newpath, &ndir, &nname, &nlen);
 	if (err) {
 		iput(odir);
 		return err;

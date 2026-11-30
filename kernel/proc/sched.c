@@ -39,6 +39,7 @@ static struct proc *pick_next(void)
  */
 static void release_zombie(struct proc *p)
 {
+	proc_set_exe(p, NULL);
 	as_destroy(&p->as);
 	kfree(p->kstack);
 	p->kstack = NULL;
@@ -142,14 +143,37 @@ int sleep_until(uint64_t tick)
 	return 0;
 }
 
+const char poll_chan;
+
+/*
+ * Wake everything sleeping on chan.  Processes in poll() are woken by
+ * every wakeup: they re-check their descriptors and go back to sleep if
+ * nothing changed, which is cheaper than tracking what each one waits
+ * for and can never lose an event.
+ */
 void wakeup(const void *chan)
 {
 	uint32_t flags = irq_save();
 
 	for (struct proc *p = ptable; p < &ptable[NPROC]; p++)
-		if (p->state == P_SLEEPING && p->chan == chan)
+		if (p->state == P_SLEEPING &&
+		    (p->chan == chan || p->chan == &poll_chan))
 			p->state = P_RUNNABLE;
 	irq_restore(flags);
+}
+
+/* RLIMIT_CPU: SIGXCPU each second over the soft limit, then SIGKILL. */
+static void check_cpu_limit(struct proc *p)
+{
+	uint64_t used = (p->utime + p->stime) / HZ;
+	const struct __k_rlimit *rl = &p->rlim[RLIMIT_CPU];
+
+	if (rl->rlim_cur == RLIM_INFINITY || (p->utime + p->stime) % HZ)
+		return;
+	if (used >= rl->rlim_max)
+		signal_send(p, SIGKILL);
+	else if (used >= rl->rlim_cur)
+		signal_send(p, SIGXCPU);
 }
 
 /* Timer interrupt. */
@@ -164,6 +188,7 @@ void sched_tick(struct trapframe *tf)
 			current->stime++;
 		if (slice_left && --slice_left == 0)
 			need_resched = true;
+		check_cpu_limit(current);
 	}
 
 	for (struct proc *p = ptable; p < &ptable[NPROC]; p++)

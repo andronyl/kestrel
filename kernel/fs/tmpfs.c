@@ -35,6 +35,13 @@ static const struct inode_ops tmpfs_file_iops;
 static const struct file_ops tmpfs_dir_fops;
 static const struct file_ops tmpfs_file_fops;
 
+static size_t inode_count;
+
+size_t tmpfs_inode_count(void)
+{
+	return inode_count;
+}
+
 static inline struct tmpfs_node *node(struct inode *ino)
 {
 	return ino->priv;
@@ -95,6 +102,7 @@ static struct inode *tmpfs_new_inode(mode_t mode, dev_t rdev)
 		kfree(ino);
 		return NULL;
 	}
+	inode_count++;
 
 	switch (mode & S_IFMT) {
 	case S_IFDIR:
@@ -370,6 +378,7 @@ static void tmpfs_evict(struct inode *ino)
 	else if (S_ISLNK(ino->mode))
 		kfree(n->symlink);
 	kfree(n);
+	inode_count--;
 }
 
 static ssize_t tmpfs_read(struct file *f, void *buf, size_t len, off_t *off)

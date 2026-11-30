@@ -67,12 +67,14 @@ void *kmalloc(size_t size);
 void *kzalloc(size_t size);
 void *krealloc(void *p, size_t size);
 void kfree(void *p);
+void kheap_stats(size_t *total, size_t *used);
 
 /* vmm.c: address spaces */
 struct addrspace {
 	pde_t		*pgdir;
 	uintptr_t	heap_start;
 	uintptr_t	brk;
+	size_t		stack_size;	/* RLIMIT_STACK, at most USTACK_MAX */
 };
 
 extern pde_t *kernel_pgdir;

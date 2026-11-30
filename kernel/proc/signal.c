@@ -39,11 +39,21 @@ struct sigcontext {
 	sigset_t mask;
 };
 
+/*
+ * The handler is called as handler(signo, &info, &ctx); one-argument
+ * handlers simply ignore the rest.  When it returns into the restorer,
+ * %esp points at 'signo' and the context is 12 bytes further on.
+ */
 struct sigframe {
 	uint32_t retaddr;
 	int32_t signo;
+	uint32_t info_ptr;
+	uint32_t ctx_ptr;
 	struct sigcontext ctx;
+	struct __k_siginfo info;
 };
+
+#define SIGFRAME_CTX_OFFSET	12	/* from the stack pointer at sigreturn */
 
 static enum sig_default default_action(int sig)
 {
@@ -98,14 +108,43 @@ bool signal_pending(struct proc *p)
 static void notify_parent(struct proc *p, enum wait_event ev)
 {
 	struct proc *parent = p->parent;
+	struct __k_siginfo info = {
+		.si_signo = SIGCHLD, .si_pid = p->pid, .si_uid = p->cred.uid,
+		.si_code = ev == WEV_STOPPED ? CLD_STOPPED : CLD_CONTINUED,
+		.si_status = ev == WEV_STOPPED ? p->stop_sig : SIGCONT,
+	};
 
 	p->wait_event = ev;
 	if (!(parent->sig_actions[SIGCHLD].sa_flags & SA_NOCLDSTOP))
-		signal_send(parent, SIGCHLD);
+		signal_send_info(parent, SIGCHLD, &info);
 	wakeup(parent);
 }
 
+/* A signal raised by the kernel itself (kill() says who sent its own). */
 int signal_send(struct proc *p, int sig)
+{
+	struct __k_siginfo info = { .si_signo = sig, .si_code = SI_KERNEL };
+
+	return signal_send_info(p, sig, &info);
+}
+
+/*
+ * A fault in user mode gets a signal that cannot be blocked or ignored:
+ * returning to the faulting instruction would just fault again.
+ */
+void signal_force(struct proc *p, int sig, int code, uintptr_t addr)
+{
+	struct __k_siginfo info = {
+		.si_signo = sig, .si_code = code, .si_addr = addr,
+	};
+
+	p->sig_blocked &= ~SIGBIT(sig);
+	if (p->sig_actions[sig].sa_handler == __SIG_IGN)
+		p->sig_actions[sig].sa_handler = __SIG_DFL;
+	signal_send_info(p, sig, &info);
+}
+
+int signal_send_info(struct proc *p, int sig, const struct __k_siginfo *info)
 {
 	if (sig < 0 || sig >= _NSIG)
 		return -EINVAL;
@@ -127,6 +166,11 @@ int signal_send(struct proc *p, int sig)
 	}
 
 	if (!signal_ignored(p, sig)) {
+		/* Standard signals do not queue: the first one's details stay. */
+		if (!(p->sig_pending & SIGBIT(sig))) {
+			p->sig_info[sig] = *info;
+			p->sig_info[sig].si_signo = sig;
+		}
 		p->sig_pending |= SIGBIT(sig);
 		if (p->state == P_SLEEPING && p->interruptible &&
 		    (!signal_blocked(p, sig) || (SIGBIT(sig) & UNBLOCKABLE)))
@@ -198,8 +242,12 @@ static bool setup_frame(struct trapframe *tf, int sig,
 	if (!(sa->sa_flags & SA_RESTORER) || !sa->sa_restorer)
 		return false;
 
+	memset(&frame, 0, sizeof(frame));
 	frame.retaddr = sa->sa_restorer;
 	frame.signo = sig;
+	frame.info_ptr = sp + offsetof(struct sigframe, info);
+	frame.ctx_ptr = sp + offsetof(struct sigframe, ctx);
+	frame.info = current->sig_info[sig];
 	frame.ctx.edi = tf->edi;
 	frame.ctx.esi = tf->esi;
 	frame.ctx.ebp = tf->ebp;
@@ -312,7 +360,7 @@ long sys_sigreturn(void)
 	struct trapframe *tf = current->tf;
 	struct sigcontext ctx;
 
-	if (copy_from_user(&ctx, (void *)(tf->esp + sizeof(int32_t)),
+	if (copy_from_user(&ctx, (void *)(tf->esp + SIGFRAME_CTX_OFFSET),
 	    sizeof(ctx)))
 		proc_exit(__W_EXITCODE(0, SIGSEGV));
 

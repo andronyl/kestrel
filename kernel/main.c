@@ -59,14 +59,14 @@ static void mount_initial_fs(struct multiboot_info *mbi)
 	vfs_mknod("/dev", S_IFDIR | 0755, 0);
 	if (vfs_lookup("/dev", LOOKUP_DIR, &dev))
 		panic("cannot create /dev");
-	vfs_mount(dev, devfs_create_root());
+	vfs_mount(dev, devfs_create_root(), "/dev", "devfs");
 	iput(dev);
 
 	struct inode *proc;
 	vfs_mknod("/proc", S_IFDIR | 0555, 0);
 	if (vfs_lookup("/proc", LOOKUP_DIR, &proc))
 		panic("cannot create /proc");
-	vfs_mount(proc, procfs_create_root());
+	vfs_mount(proc, procfs_create_root(), "/proc", "procfs");
 	iput(proc);
 
 	vfs_mknod("/tmp", S_IFDIR | 01777, 0);

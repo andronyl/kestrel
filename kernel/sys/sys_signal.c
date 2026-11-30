@@ -17,6 +17,10 @@ static bool may_signal(struct proc *p)
 long sys_kill(pid_t pid, int sig)
 {
 	bool found = false, permitted = false;
+	struct __k_siginfo info = {
+		.si_signo = sig, .si_code = SI_USER, .si_pid = current->pid,
+		.si_uid = current->cred.uid,
+	};
 
 	if (sig < 0 || sig >= _NSIG)
 		return -EINVAL;
@@ -27,7 +31,7 @@ long sys_kill(pid_t pid, int sig)
 			return -ESRCH;
 		if (!may_signal(p))
 			return -EPERM;
-		return signal_send(p, sig);
+		return signal_send_info(p, sig, &info);
 	}
 
 	for (struct proc *p = ptable; p < &ptable[NPROC]; p++) {
@@ -42,7 +46,7 @@ long sys_kill(pid_t pid, int sig)
 		found = true;
 		if (may_signal(p)) {
 			permitted = true;
-			signal_send(p, sig);
+			signal_send_info(p, sig, &info);
 		}
 	}
 	if (!found)

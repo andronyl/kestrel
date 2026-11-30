@@ -86,9 +86,28 @@ struct proc *proc_alloc(void)
 
 static void proc_free(struct proc *p)
 {
+	proc_set_exe(p, NULL);
 	as_destroy(&p->as);
 	kfree(p->kstack);
 	p->state = P_UNUSED;
+}
+
+void rlimit_defaults(struct proc *p)
+{
+	for (int i = 0; i < RLIM_NLIMITS; i++)
+		p->rlim[i].rlim_cur = p->rlim[i].rlim_max = RLIM_INFINITY;
+	p->rlim[RLIMIT_NOFILE].rlim_cur = p->rlim[RLIMIT_NOFILE].rlim_max =
+	    OPEN_MAX;
+	p->rlim[RLIMIT_STACK].rlim_cur = p->rlim[RLIMIT_STACK].rlim_max =
+	    USTACK_MAX;
+	p->rlim[RLIMIT_CORE].rlim_cur = 0;
+	p->rlim[RLIMIT_NPROC].rlim_cur = p->rlim[RLIMIT_NPROC].rlim_max =
+	    NPROC;
+}
+
+uint64_t rlimit_cur(struct proc *p, int resource)
+{
+	return p->rlim[resource].rlim_cur;
 }
 
 void proc_set_name(struct proc *p, const char *path)
@@ -99,6 +118,13 @@ void proc_set_name(struct proc *p, const char *path)
 		if (*s == '/' && s[1])
 			base = s + 1;
 	strlcpy(p->name, base, sizeof(p->name));
+}
+
+/* Replace the recorded program path; takes ownership of a kmalloc'd exe. */
+void proc_set_exe(struct proc *p, char *exe)
+{
+	kfree(p->exe);
+	p->exe = exe;
 }
 
 void proc_spawn_init(const char *path)
@@ -116,6 +142,7 @@ void proc_spawn_init(const char *path)
 		panic("cannot allocate init address space");
 	p->cwd = iget(vfs_root);
 	p->umask = 022;
+	rlimit_defaults(p);
 	initproc = p;
 
 	/* As is traditional, init starts with the console on fds 0-2. */
@@ -136,10 +163,25 @@ void proc_spawn_init(const char *path)
 	p->state = P_RUNNABLE;
 }
 
+static bool over_nproc_limit(void)
+{
+	unsigned n = 0;
+
+	if (current->cred.euid == 0)
+		return false;
+	for (struct proc *q = ptable; q < &ptable[NPROC]; q++)
+		if (q->state != P_UNUSED && q->cred.uid == current->cred.uid)
+			n++;
+	return n >= rlimit_cur(current, RLIMIT_NPROC);
+}
+
 pid_t proc_fork(void)
 {
-	struct proc *p = proc_alloc();
+	struct proc *p;
 
+	if (over_nproc_limit())
+		return -EAGAIN;
+	p = proc_alloc();
 	if (!p)
 		return -EAGAIN;
 	if (as_clone(&p->as, &current->as)) {
@@ -163,8 +205,14 @@ pid_t proc_fork(void)
 	p->pgid = current->pgid;
 	p->sid = current->sid;
 	p->sig_blocked = current->sig_blocked;
+	memcpy(p->rlim, current->rlim, sizeof(p->rlim));
 	memcpy(p->sig_actions, current->sig_actions, sizeof(p->sig_actions));
 	memcpy(p->name, current->name, sizeof(p->name));
+	if (current->exe) {
+		size_t len = strlen(current->exe) + 1;
+		if ((p->exe = kmalloc(len)))
+			memcpy(p->exe, current->exe, len);
+	}
 	p->parent = current;
 	p->state = P_RUNNABLE;
 	return p->pid;
@@ -208,7 +256,14 @@ void proc_exit(int status)
 	p->state = P_ZOMBIE;
 	p->need_reap = true;
 	p->autoreap = parent_ignores_children(p->parent);
-	signal_send(p->parent, SIGCHLD);
+	struct __k_siginfo info = {
+		.si_signo = SIGCHLD, .si_pid = p->pid, .si_uid = p->cred.uid,
+		.si_code = (status & 0x7f) == 0 ? CLD_EXITED :
+		    (status & 0x80) ? CLD_DUMPED : CLD_KILLED,
+		.si_status = (status & 0x7f) == 0 ? (status >> 8) & 0xff :
+		    status & 0x7f,
+	};
+	signal_send_info(p->parent, SIGCHLD, &info);
 	wakeup(p->parent);
 
 	sched();

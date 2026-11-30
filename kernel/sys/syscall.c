@@ -26,6 +26,11 @@ static const syscall_fn syscall_table[NR_SYSCALLS] = {
 	S(umask), S(access), S(ftruncate), S(truncate), S(chmod), S(fchmod),
 	S(sched_yield), S(alarm), S(pause), S(times), S(setuid), S(setgid),
 	S(utimens), S(symlink), S(readlink), S(mknod), S(chown), S(fchown),
+	S(poll), S(getrlimit), S(setrlimit), S(getrusage), S(setreuid),
+	S(setregid), S(statvfs), S(fstatvfs), S(openat), S(fstatat),
+	S(faccessat), S(mkdirat), S(mknodat), S(unlinkat), S(renameat),
+	S(linkat), S(symlinkat), S(readlinkat), S(fchmodat), S(fchownat),
+	S(utimensat),
 };
 
 void syscall_dispatch(struct trapframe *tf)

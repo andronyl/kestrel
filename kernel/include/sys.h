@@ -5,6 +5,8 @@
 
 #include <kernel.h>
 
+#include <abi/poll.h>
+#include <abi/resource.h>
 #include <abi/signal.h>
 #include <abi/stat.h>
 #include <abi/time.h>
@@ -84,5 +86,37 @@ long sys_fchmod(int fd, mode_t mode);
 long sys_chown(const char *path, uid_t uid, gid_t gid, int follow);
 long sys_fchown(int fd, uid_t uid, gid_t gid);
 long sys_utimens(const char *path, const struct __k_timespec *times);
+
+struct __k_statvfs;
+long sys_statvfs(const char *path, struct __k_statvfs *st);
+long sys_fstatvfs(int fd, struct __k_statvfs *st);
+
+long sys_openat(int dirfd, const char *path, int flags, mode_t mode);
+long sys_fstatat(int dirfd, const char *path, struct __k_stat *st, int flag);
+long sys_faccessat(int dirfd, const char *path, int mode, int flag);
+long sys_mkdirat(int dirfd, const char *path, mode_t mode);
+long sys_mknodat(int dirfd, const char *path, mode_t mode, dev_t dev);
+long sys_unlinkat(int dirfd, const char *path, int flag);
+long sys_renameat(int olddirfd, const char *oldpath, int newdirfd,
+    const char *newpath);
+long sys_linkat(int olddirfd, const char *oldpath, int newdirfd,
+    const char *newpath, int flag);
+long sys_symlinkat(const char *target, int dirfd, const char *path);
+long sys_readlinkat(int dirfd, const char *path, char *buf, size_t size);
+long sys_fchmodat(int dirfd, const char *path, mode_t mode, int flag);
+long sys_fchownat(int dirfd, const char *path, uid_t uid, gid_t gid,
+    int flag);
+long sys_utimensat(int dirfd, const char *path,
+    const struct __k_timespec *times, int flag);
+
+/* sys_poll.c */
+long sys_poll(struct __k_pollfd *fds, unsigned nfds, int timeout_ms);
+
+/* sys_resource.c */
+long sys_getrlimit(int resource, struct __k_rlimit *lim);
+long sys_setrlimit(int resource, const struct __k_rlimit *lim);
+long sys_getrusage(int who, struct __k_rusage *ru);
+long sys_setreuid(uid_t ruid, uid_t euid);
+long sys_setregid(gid_t rgid, gid_t egid);
 
 #endif

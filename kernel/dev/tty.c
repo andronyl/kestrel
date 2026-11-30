@@ -16,6 +16,8 @@
 #include <vfs.h>
 #include <x86.h>
 
+#include <abi/poll.h>
+
 #define SLOT_EOL	0x100	/* this slot ends a line */
 #define SLOT_EOF	0x200	/* end-of-file marker carrying no data */
 
@@ -443,6 +445,14 @@ ssize_t tty_write(struct file *f, const void *buf, size_t n, off_t *off)
 	for (size_t i = 0; i < n; i++)
 		out_char(tty, s[i]);
 	return n;
+}
+
+int tty_poll(struct file *f)
+{
+	struct tty *tty = f->priv;
+	bool readable = L(tty, ICANON) ? tty->lines > 0 : rb_count(tty) > 0;
+
+	return POLLOUT | (readable ? POLLIN : 0);
 }
 
 static int set_termios(struct tty *tty, const struct __k_termios *t,

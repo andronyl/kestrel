@@ -3,6 +3,8 @@
 #include <sys.h>
 #include <vfs.h>
 
+#include <abi/statvfs.h>
+
 #define SSIZE_MAX	0x7fffffff
 
 /* Copy in a path argument; returns an ERR_PTR on failure. */
@@ -117,7 +119,8 @@ long sys_dup2(int oldfd, int newfd)
 
 	if (!f)
 		return -EBADF;
-	if (newfd < 0 || newfd >= OPEN_MAX)
+	if (newfd < 0 || newfd >= OPEN_MAX ||
+	    (uint64_t)newfd >= rlimit_cur(current, RLIMIT_NOFILE))
 		return -EBADF;
 	if (oldfd == newfd)
 		return newfd;
@@ -186,6 +189,18 @@ long sys_fcntl(int fd, int cmd, uintptr_t arg)
 		f->flags = (f->flags & ~(O_APPEND | O_NONBLOCK)) |
 		    (arg & (O_APPEND | O_NONBLOCK));
 		return 0;
+	case F_GETLK:
+	case F_SETLK:
+	case F_SETLKW: {
+		struct __k_flock fl;
+		if (copy_from_user(&fl, (void *)arg, sizeof(fl)))
+			return -EFAULT;
+		ret = lock_fcntl(f, cmd, &fl);
+		if (ret == 0 && cmd == F_GETLK &&
+		    copy_to_user((void *)arg, &fl, sizeof(fl)))
+			return -EFAULT;
+		return ret;
+	}
 	default:
 		return -EINVAL;
 	}
@@ -610,12 +625,11 @@ long sys_fchown(int fd, uid_t uid, gid_t gid)
 	return f ? set_owner(f->inode, uid, gid) : -EBADF;
 }
 
-long sys_utimens(const char *upath, const struct __k_timespec *utimes)
+/* Set atime and mtime; times NULL means "now" for both. */
+static long set_times(struct inode *ino, const struct __k_timespec *utimes)
 {
 	struct __k_timespec times[2], now;
-	struct inode *ino;
-	char *path;
-	long err;
+	long err = 0;
 
 	vfs_now(&now);
 	if (utimes) {
@@ -625,14 +639,6 @@ long sys_utimens(const char *upath, const struct __k_timespec *utimes)
 		times[0].tv_nsec = times[1].tv_nsec = UTIME_NOW;
 	}
 
-	path = get_path(upath);
-	if (IS_ERR(path))
-		return PTR_ERR(path);
-	err = vfs_lookup(path, LOOKUP_FOLLOW, &ino);
-	kfree(path);
-	if (err)
-		return err;
-
 	/* Setting explicit times needs ownership; "now" needs write access. */
 	bool explicit = false;
 	for (int i = 0; i < 2; i++)
@@ -641,16 +647,218 @@ long sys_utimens(const char *upath, const struct __k_timespec *utimes)
 			explicit = true;
 	if (current->cred.euid != 0 && current->cred.euid != ino->uid)
 		err = explicit ? -EPERM : inode_permission(ino, W_OK);
+	if (err)
+		return err;
 
-	if (!err) {
-		for (int i = 0; i < 2; i++) {
-			struct __k_timespec *dst = i ? &ino->mtime : &ino->atime;
-			if (times[i].tv_nsec == UTIME_OMIT)
-				continue;
-			*dst = times[i].tv_nsec == UTIME_NOW ? now : times[i];
-		}
-		ino->ctime = now;
+	for (int i = 0; i < 2; i++) {
+		struct __k_timespec *dst = i ? &ino->mtime : &ino->atime;
+		if (times[i].tv_nsec == UTIME_OMIT)
+			continue;
+		*dst = times[i].tv_nsec == UTIME_NOW ? now : times[i];
 	}
+	ino->ctime = now;
+	return 0;
+}
+
+long sys_utimens(const char *upath, const struct __k_timespec *utimes)
+{
+	struct inode *ino;
+	char *path = get_path(upath);
+	long err;
+
+	if (IS_ERR(path))
+		return PTR_ERR(path);
+	err = vfs_lookup(path, LOOKUP_FOLLOW, &ino);
+	kfree(path);
+	if (err)
+		return err;
+	err = set_times(ino, utimes);
 	iput(ino);
 	return err;
+}
+
+long sys_statvfs(const char *upath, struct __k_statvfs *ust)
+{
+	struct __k_statvfs st;
+	struct inode *ino;
+	char *path = get_path(upath);
+	long err;
+
+	if (IS_ERR(path))
+		return PTR_ERR(path);
+	err = vfs_lookup(path, LOOKUP_FOLLOW, &ino);
+	kfree(path);
+	if (err)
+		return err;
+	vfs_statvfs(ino, &st);
+	iput(ino);
+	return copy_to_user(ust, &st, sizeof(st));
+}
+
+long sys_fstatvfs(int fd, struct __k_statvfs *ust)
+{
+	struct file *f = fd_get(fd);
+	struct __k_statvfs st;
+
+	if (!f)
+		return -EBADF;
+	vfs_statvfs(f->inode, &st);
+	return copy_to_user(ust, &st, sizeof(st));
+}
+
+/* ------------------------------------------------------------ *at() calls */
+
+/*
+ * Make relative paths start at dirfd for the rest of this system call.
+ * An absolute path ignores dirfd altogether, even an invalid one.
+ */
+static long at_set(struct inode **slot, int dirfd, const char *upath)
+{
+	char first = 0;
+	struct file *f;
+
+	if (dirfd == AT_FDCWD || !upath)
+		return 0;
+	if (copy_from_user(&first, upath, 1))
+		return -EFAULT;
+	if (first == '/')
+		return 0;
+	if (!(f = fd_get(dirfd)))
+		return -EBADF;
+	if (!S_ISDIR(f->inode->mode))
+		return -ENOTDIR;
+	*slot = iget(f->inode);
+	return 0;
+}
+
+static void at_clear(void)
+{
+	iput(current->at_base);
+	iput(current->at_base2);
+	current->at_base = current->at_base2 = NULL;
+}
+
+#define AT_CALL(dirfd, upath, call)					\
+	({								\
+		long r_ = at_set(&current->at_base, dirfd, upath);	\
+		if (!r_)						\
+			r_ = (call);					\
+		at_clear();						\
+		r_;							\
+	})
+
+long sys_openat(int dirfd, const char *path, int flags, mode_t mode)
+{
+	return AT_CALL(dirfd, path, sys_open(path, flags, mode));
+}
+
+long sys_fstatat(int dirfd, const char *path, struct __k_stat *st, int flag)
+{
+	if (flag & ~AT_SYMLINK_NOFOLLOW)
+		return -EINVAL;
+	return AT_CALL(dirfd, path, (flag & AT_SYMLINK_NOFOLLOW) ?
+	    sys_lstat(path, st) : sys_stat(path, st));
+}
+
+long sys_faccessat(int dirfd, const char *path, int mode, int flag)
+{
+	if (flag & ~AT_EACCESS)
+		return -EINVAL;
+	if (!(flag & AT_EACCESS))
+		return AT_CALL(dirfd, path, sys_access(path, mode));
+
+	/* With AT_EACCESS the check uses the effective ids. */
+	struct cred saved = current->cred;
+	current->cred.uid = current->cred.euid;
+	current->cred.gid = current->cred.egid;
+	long r = AT_CALL(dirfd, path, sys_access(path, mode));
+	current->cred = saved;
+	return r;
+}
+
+long sys_mkdirat(int dirfd, const char *path, mode_t mode)
+{
+	return AT_CALL(dirfd, path, sys_mkdir(path, mode));
+}
+
+long sys_mknodat(int dirfd, const char *path, mode_t mode, dev_t dev)
+{
+	return AT_CALL(dirfd, path, sys_mknod(path, mode, dev));
+}
+
+long sys_unlinkat(int dirfd, const char *path, int flag)
+{
+	if (flag & ~AT_REMOVEDIR)
+		return -EINVAL;
+	return AT_CALL(dirfd, path, (flag & AT_REMOVEDIR) ? sys_rmdir(path) :
+	    sys_unlink(path));
+}
+
+long sys_renameat(int olddirfd, const char *oldpath, int newdirfd,
+    const char *newpath)
+{
+	long r = at_set(&current->at_base2, newdirfd, newpath);
+
+	if (!r)
+		r = AT_CALL(olddirfd, oldpath, sys_rename(oldpath, newpath));
+	else
+		at_clear();
+	return r;
+}
+
+long sys_linkat(int olddirfd, const char *oldpath, int newdirfd,
+    const char *newpath, int flag)
+{
+	if (flag & ~AT_SYMLINK_FOLLOW)
+		return -EINVAL;
+	long r = at_set(&current->at_base2, newdirfd, newpath);
+
+	if (!r)
+		r = AT_CALL(olddirfd, oldpath, sys_link(oldpath, newpath));
+	else
+		at_clear();
+	return r;
+}
+
+long sys_symlinkat(const char *target, int dirfd, const char *path)
+{
+	return AT_CALL(dirfd, path, sys_symlink(target, path));
+}
+
+long sys_readlinkat(int dirfd, const char *path, char *buf, size_t size)
+{
+	return AT_CALL(dirfd, path, sys_readlink(path, buf, size));
+}
+
+long sys_fchmodat(int dirfd, const char *path, mode_t mode, int flag)
+{
+	/* Symbolic links have no mode of their own to change. */
+	if (flag & AT_SYMLINK_NOFOLLOW)
+		return -EOPNOTSUPP;
+	if (flag)
+		return -EINVAL;
+	return AT_CALL(dirfd, path, sys_chmod(path, mode));
+}
+
+long sys_fchownat(int dirfd, const char *path, uid_t uid, gid_t gid, int flag)
+{
+	if (flag & ~AT_SYMLINK_NOFOLLOW)
+		return -EINVAL;
+	return AT_CALL(dirfd, path, sys_chown(path, uid, gid,
+	    !(flag & AT_SYMLINK_NOFOLLOW)));
+}
+
+/* A NULL path means the file dirfd refers to (futimens). */
+long sys_utimensat(int dirfd, const char *path,
+    const struct __k_timespec *times, int flag)
+{
+	if (flag & ~AT_SYMLINK_NOFOLLOW)
+		return -EINVAL;
+	if (path)
+		return AT_CALL(dirfd, path, sys_utimens(path, times));
+
+	struct file *f = fd_get(dirfd);
+	if (!f)
+		return -EBADF;
+	return set_times(f->inode, times);
 }
