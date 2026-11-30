@@ -1,0 +1,882 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Buffered streams.
+ *
+ * A stream is either reading (rpos..rend holds unread bytes) or writing
+ * (buf..wpos holds unflushed bytes), never both; switching direction
+ * flushes or discards the buffer first, as C requires an fflush() or
+ * fseek() between the two anyway.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "internal.h"
+
+#define F_READ		0x01
+#define F_WRITE		0x02
+#define F_EOF		0x04
+#define F_ERR		0x08
+#define F_LBF		0x10	/* line buffered */
+#define F_NBF		0x20	/* unbuffered */
+#define F_OWNBUF	0x40	/* buf was malloc()ed by us */
+#define F_STATIC	0x80	/* stdin/stdout/stderr: never freed */
+#define F_TTYCHECKED	0x100
+
+#define UNGET_MAX	8
+
+struct __FILE {
+	int		fd;
+	int		flags;
+	unsigned char	*buf;
+	size_t		size;
+	unsigned char	*rpos, *rend;	/* read buffer */
+	unsigned char	*wpos;		/* write buffer end */
+	unsigned char	unget[UNGET_MAX];
+	int		nunget;
+	pid_t		pid;		/* popen() child */
+	FILE		*next;
+};
+
+static unsigned char stdin_buf[BUFSIZ], stdout_buf[BUFSIZ];
+
+static FILE std_streams[3] = {
+	{ .fd = 0, .flags = F_READ | F_STATIC, .buf = stdin_buf,
+	  .size = BUFSIZ },
+	{ .fd = 1, .flags = F_WRITE | F_STATIC, .buf = stdout_buf,
+	  .size = BUFSIZ },
+	{ .fd = 2, .flags = F_WRITE | F_STATIC | F_NBF | F_TTYCHECKED },
+};
+
+FILE *const stdin = &std_streams[0];
+FILE *const stdout = &std_streams[1];
+FILE *const stderr = &std_streams[2];
+
+static FILE *open_streams;	/* everything but the standard three */
+
+/* Interactive streams are line buffered (C11 7.21.3p7). */
+static void check_tty(FILE *f)
+{
+	if (f->flags & F_TTYCHECKED)
+		return;
+	f->flags |= F_TTYCHECKED;
+	if (!(f->flags & F_NBF) && isatty(f->fd))
+		f->flags |= F_LBF;
+}
+
+static int ensure_buf(FILE *f)
+{
+	if (f->buf || (f->flags & F_NBF))
+		return 0;
+	f->buf = malloc(BUFSIZ);
+	if (!f->buf) {
+		f->flags |= F_NBF;
+		return 0;
+	}
+	f->size = BUFSIZ;
+	f->flags |= F_OWNBUF;
+	return 0;
+}
+
+static int write_all(FILE *f, const unsigned char *p, size_t n)
+{
+	while (n) {
+		ssize_t w = write(f->fd, p, n);
+		if (w < 0) {
+			if (errno == EINTR)
+				continue;
+			f->flags |= F_ERR;
+			return EOF;
+		}
+		p += w;
+		n -= w;
+	}
+	return 0;
+}
+
+static int flush_write(FILE *f)
+{
+	if (!f->wpos || f->wpos == f->buf)
+		return 0;
+	size_t n = f->wpos - f->buf;
+	f->wpos = f->buf;
+	return write_all(f, f->buf, n);
+}
+
+/* Drop read-ahead, moving the file offset back to the logical position. */
+static void drop_read(FILE *f)
+{
+	off_t unread = (f->rend - f->rpos) + f->nunget;
+
+	if (unread)
+		lseek(f->fd, -unread, SEEK_CUR);
+	f->rpos = f->rend = NULL;
+	f->nunget = 0;
+}
+
+int fflush(FILE *f)
+{
+	int ret = 0;
+
+	if (!f) {
+		for (int i = 0; i < 3; i++)
+			if (fflush(&std_streams[i]))
+				ret = EOF;
+		for (FILE *s = open_streams; s; s = s->next)
+			if (fflush(s))
+				ret = EOF;
+		return ret;
+	}
+	if (f->wpos)
+		return flush_write(f);
+	if (f->rpos)
+		drop_read(f);
+	return 0;
+}
+
+void __stdio_flush_linebuf(void)
+{
+	if (stdout->flags & F_LBF)
+		flush_write(stdout);
+	for (FILE *s = open_streams; s; s = s->next)
+		if (s->flags & F_LBF)
+			flush_write(s);
+}
+
+void __stdio_exit(void)
+{
+	fflush(NULL);
+}
+
+static int to_write(FILE *f)
+{
+	if (!(f->flags & F_WRITE)) {
+		f->flags |= F_ERR;
+		errno = EBADF;
+		return EOF;
+	}
+	if (f->rpos)
+		drop_read(f);
+	check_tty(f);
+	ensure_buf(f);
+	if (!f->wpos)
+		f->wpos = f->buf;
+	return 0;
+}
+
+size_t fwrite(const void *restrict ptr, size_t size, size_t n,
+    FILE *restrict f)
+{
+	const unsigned char *p = ptr;
+	size_t total;
+
+	if (size == 0 || n == 0)
+		return 0;
+	total = size * n;
+	if (to_write(f))
+		return 0;
+
+	if (f->flags & F_NBF || !f->buf) {
+		if (write_all(f, p, total))
+			return 0;
+		return n;
+	}
+
+	size_t left = total;
+	while (left) {
+		size_t room = f->size - (f->wpos - f->buf);
+		if (room == 0) {
+			if (flush_write(f))
+				return (total - left) / size;
+			continue;
+		}
+		/* Large writes bypass the buffer entirely. */
+		if (f->wpos == f->buf && left >= f->size) {
+			if (write_all(f, p, left))
+				return (total - left) / size;
+			left = 0;
+			break;
+		}
+		size_t chunk = left < room ? left : room;
+		memcpy(f->wpos, p, chunk);
+		f->wpos += chunk;
+		p += chunk;
+		left -= chunk;
+	}
+
+	if ((f->flags & F_LBF) && memchr(ptr, '\n', total))
+		if (flush_write(f))
+			return 0;
+	return n;
+}
+
+int fputc(int c, FILE *f)
+{
+	unsigned char ch = c;
+
+	return fwrite(&ch, 1, 1, f) == 1 ? ch : EOF;
+}
+
+int putc(int c, FILE *f) { return fputc(c, f); }
+int putchar(int c) { return fputc(c, stdout); }
+
+int fputs(const char *restrict s, FILE *restrict f)
+{
+	size_t len = strlen(s);
+
+	return fwrite(s, 1, len, f) == len || len == 0 ? 0 : EOF;
+}
+
+int puts(const char *s)
+{
+	if (fputs(s, stdout) == EOF || fputc('\n', stdout) == EOF)
+		return EOF;
+	return 0;
+}
+
+static int to_read(FILE *f)
+{
+	if (!(f->flags & F_READ)) {
+		f->flags |= F_ERR;
+		errno = EBADF;
+		return EOF;
+	}
+	if (f->wpos) {
+		if (flush_write(f))
+			return EOF;
+		f->wpos = NULL;
+	}
+	check_tty(f);
+	ensure_buf(f);
+	return 0;
+}
+
+/* Refill the read buffer; returns the number of bytes now available. */
+static ssize_t refill(FILE *f)
+{
+	unsigned char *dst = f->buf;
+	size_t cap = f->size;
+	ssize_t n;
+
+	/* Show any prompt before blocking on input. */
+	__stdio_flush_linebuf();
+
+	if (!dst) {
+		/* Unbuffered: read one byte into the pushback area. */
+		dst = f->unget + UNGET_MAX - 1;
+		cap = 1;
+	}
+	do
+		n = read(f->fd, dst, cap);
+	while (n < 0 && errno == EINTR);
+
+	if (n <= 0) {
+		f->flags |= n == 0 ? F_EOF : F_ERR;
+		return 0;
+	}
+	f->rpos = dst;
+	f->rend = dst + n;
+	return n;
+}
+
+int fgetc(FILE *f)
+{
+	if (f->nunget)
+		return f->unget[--f->nunget];
+	if (to_read(f))
+		return EOF;
+	if (f->rpos == f->rend && refill(f) == 0)
+		return EOF;
+	return *f->rpos++;
+}
+
+int getc(FILE *f) { return fgetc(f); }
+int getchar(void) { return fgetc(stdin); }
+
+int ungetc(int c, FILE *f)
+{
+	if (c == EOF || f->nunget == UNGET_MAX)
+		return EOF;
+	f->unget[f->nunget++] = c;
+	f->flags &= ~F_EOF;
+	return (unsigned char)c;
+}
+
+size_t fread(void *restrict ptr, size_t size, size_t n, FILE *restrict f)
+{
+	unsigned char *p = ptr;
+	size_t total, done = 0;
+
+	if (size == 0 || n == 0)
+		return 0;
+	total = size * n;
+	while (done < total && f->nunget)
+		p[done++] = f->unget[--f->nunget];
+	if (to_read(f))
+		return done / size;
+
+	while (done < total) {
+		size_t avail = f->rend - f->rpos;
+		if (avail == 0) {
+			if (refill(f) == 0)
+				break;
+			continue;
+		}
+		size_t chunk = total - done < avail ? total - done : avail;
+		memcpy(p + done, f->rpos, chunk);
+		f->rpos += chunk;
+		done += chunk;
+	}
+	return done / size;
+}
+
+char *fgets(char *restrict s, int n, FILE *restrict f)
+{
+	int i = 0;
+
+	if (n <= 0)
+		return NULL;
+	while (i < n - 1) {
+		int c = fgetc(f);
+		if (c == EOF)
+			break;
+		s[i++] = c;
+		if (c == '\n')
+			break;
+	}
+	if (i == 0)
+		return NULL;
+	s[i] = '\0';
+	return s;
+}
+
+ssize_t getdelim(char **restrict line, size_t *restrict n, int delim,
+    FILE *restrict f)
+{
+	size_t len = 0;
+	int c;
+
+	if (!line || !n) {
+		errno = EINVAL;
+		return -1;
+	}
+	for (;;) {
+		c = fgetc(f);
+		if (c == EOF)
+			break;
+		if (len + 2 > *n || !*line) {
+			size_t cap = *n ? *n * 2 : 128;
+			while (cap < len + 2)
+				cap *= 2;
+			char *p = realloc(*line, cap);
+			if (!p) {
+				f->flags |= F_ERR;
+				return -1;
+			}
+			*line = p;
+			*n = cap;
+		}
+		(*line)[len++] = c;
+		if (c == delim)
+			break;
+	}
+	if (len == 0)
+		return -1;
+	(*line)[len] = '\0';
+	return len;
+}
+
+ssize_t getline(char **restrict line, size_t *restrict n, FILE *restrict f)
+{
+	return getdelim(line, n, '\n', f);
+}
+
+/* ------------------------------------------------------ open and close */
+
+static int parse_mode(const char *mode, int *sflags)
+{
+	int oflags, rw;
+
+	switch (*mode) {
+	case 'r':
+		oflags = O_RDONLY;
+		rw = F_READ;
+		break;
+	case 'w':
+		oflags = O_WRONLY | O_CREAT | O_TRUNC;
+		rw = F_WRITE;
+		break;
+	case 'a':
+		oflags = O_WRONLY | O_CREAT | O_APPEND;
+		rw = F_WRITE;
+		break;
+	default:
+		errno = EINVAL;
+		return -1;
+	}
+	for (mode++; *mode; mode++) {
+		if (*mode == '+') {
+			oflags = (oflags & ~O_ACCMODE) | O_RDWR;
+			rw = F_READ | F_WRITE;
+		} else if (*mode == 'x') {
+			oflags |= O_EXCL;
+		} else if (*mode == 'e') {
+			oflags |= O_CLOEXEC;
+		}
+	}
+	*sflags = rw;
+	return oflags;
+}
+
+static FILE *new_stream(int fd, int flags)
+{
+	FILE *f = calloc(1, sizeof(*f));
+
+	if (!f)
+		return NULL;
+	f->fd = fd;
+	f->flags = flags;
+	f->next = open_streams;
+	open_streams = f;
+	return f;
+}
+
+FILE *fopen(const char *restrict path, const char *restrict mode)
+{
+	int sflags, oflags = parse_mode(mode, &sflags);
+	int fd;
+	FILE *f;
+
+	if (oflags < 0)
+		return NULL;
+	fd = open(path, oflags, 0666);
+	if (fd < 0)
+		return NULL;
+	f = new_stream(fd, sflags);
+	if (!f)
+		close(fd);
+	return f;
+}
+
+FILE *fdopen(int fd, const char *mode)
+{
+	int sflags;
+
+	if (parse_mode(mode, &sflags) < 0)
+		return NULL;
+	if (fcntl(fd, F_GETFL) < 0)
+		return NULL;
+	return new_stream(fd, sflags);
+}
+
+static void unlink_stream(FILE *f)
+{
+	for (FILE **pp = &open_streams; *pp; pp = &(*pp)->next) {
+		if (*pp == f) {
+			*pp = f->next;
+			return;
+		}
+	}
+}
+
+int fclose(FILE *f)
+{
+	int ret = fflush(f);
+
+	if (close(f->fd) < 0)
+		ret = EOF;
+	if (f->flags & F_OWNBUF)
+		free(f->buf);
+	if (f->flags & F_STATIC) {
+		f->flags = F_STATIC | F_ERR;
+		f->fd = -1;
+		return ret;
+	}
+	unlink_stream(f);
+	free(f);
+	return ret;
+}
+
+FILE *freopen(const char *restrict path, const char *restrict mode,
+    FILE *restrict f)
+{
+	int sflags, oflags = parse_mode(mode, &sflags);
+	int fd;
+
+	fflush(f);
+	if (oflags < 0)
+		return NULL;
+	if (!path) {
+		errno = EINVAL;
+		return NULL;
+	}
+	fd = open(path, oflags, 0666);
+	if (fd < 0)
+		return NULL;
+	if (f->fd >= 0 && fd != f->fd) {
+		dup2(fd, f->fd);
+		close(fd);
+		fd = f->fd;
+	}
+	f->fd = fd;
+	f->flags = (f->flags & (F_STATIC | F_OWNBUF | F_NBF)) | sflags;
+	f->rpos = f->rend = f->wpos = NULL;
+	f->nunget = 0;
+	return f;
+}
+
+int setvbuf(FILE *restrict f, char *restrict buf, int mode, size_t size)
+{
+	if (f->flags & F_OWNBUF)
+		free(f->buf);
+	f->flags &= ~(F_LBF | F_NBF | F_OWNBUF);
+	f->flags |= F_TTYCHECKED;
+	f->buf = NULL;
+	f->size = 0;
+
+	switch (mode) {
+	case _IONBF:
+		f->flags |= F_NBF;
+		return 0;
+	case _IOLBF:
+		f->flags |= F_LBF;
+		break;
+	case _IOFBF:
+		break;
+	default:
+		return -1;
+	}
+	if (buf && size) {
+		f->buf = (unsigned char *)buf;
+		f->size = size;
+	}
+	return 0;
+}
+
+void setbuf(FILE *restrict f, char *restrict buf)
+{
+	setvbuf(f, buf, buf ? _IOFBF : _IONBF, BUFSIZ);
+}
+
+FILE *popen(const char *command, const char *mode)
+{
+	int fds[2];
+	int reading = mode[0] == 'r';
+	pid_t pid;
+	FILE *f;
+
+	if ((mode[0] != 'r' && mode[0] != 'w') || mode[1]) {
+		errno = EINVAL;
+		return NULL;
+	}
+	if (pipe(fds) < 0)
+		return NULL;
+	fflush(NULL);
+	pid = fork();
+	if (pid < 0) {
+		close(fds[0]);
+		close(fds[1]);
+		return NULL;
+	}
+	if (pid == 0) {
+		int target = reading ? 1 : 0;
+		int mine = reading ? fds[1] : fds[0];
+		close(reading ? fds[0] : fds[1]);
+		if (mine != target) {
+			dup2(mine, target);
+			close(mine);
+		}
+		/* POSIX: streams from earlier popen()s are closed in the child. */
+		for (FILE *s = open_streams; s; s = s->next)
+			if (s->pid)
+				close(s->fd);
+		execl("/bin/sh", "sh", "-c", command, (char *)NULL);
+		_exit(127);
+	}
+	close(reading ? fds[1] : fds[0]);
+	f = new_stream(reading ? fds[0] : fds[1], reading ? F_READ : F_WRITE);
+	if (!f) {
+		close(reading ? fds[0] : fds[1]);
+		return NULL;
+	}
+	f->pid = pid;
+	return f;
+}
+
+int pclose(FILE *f)
+{
+	pid_t pid = f->pid;
+	int status;
+
+	fclose(f);
+	while (waitpid(pid, &status, 0) < 0)
+		if (errno != EINTR)
+			return -1;
+	return status;
+}
+
+FILE *tmpfile(void)
+{
+	char path[] = "/tmp/tmpfileXXXXXX";
+	int fd = mkstemp(path);
+	FILE *f;
+
+	if (fd < 0)
+		return NULL;
+	unlink(path);
+	f = fdopen(fd, "w+");
+	if (!f)
+		close(fd);
+	return f;
+}
+
+/* -------------------------------------------------------- positioning */
+
+int fseeko(FILE *f, off_t off, int whence)
+{
+	if (f->wpos && flush_write(f))
+		return -1;
+	if (whence == SEEK_CUR)
+		off -= (f->rend - f->rpos) + f->nunget;
+	f->rpos = f->rend = NULL;
+	f->wpos = NULL;
+	f->nunget = 0;
+	if (lseek(f->fd, off, whence) < 0)
+		return -1;
+	f->flags &= ~F_EOF;
+	return 0;
+}
+
+int fseek(FILE *f, long off, int whence)
+{
+	return fseeko(f, off, whence);
+}
+
+off_t ftello(FILE *f)
+{
+	off_t pos = lseek(f->fd, 0, SEEK_CUR);
+
+	if (pos < 0)
+		return -1;
+	if (f->rpos)
+		pos -= f->rend - f->rpos;
+	pos -= f->nunget;
+	if (f->wpos)
+		pos += f->wpos - f->buf;
+	return pos;
+}
+
+long ftell(FILE *f)
+{
+	off_t pos = ftello(f);
+
+	if (pos > LONG_MAX) {
+		errno = EOVERFLOW;
+		return -1;
+	}
+	return pos;
+}
+
+void rewind(FILE *f)
+{
+	fseeko(f, 0, SEEK_SET);
+	f->flags &= ~F_ERR;
+}
+
+int fgetpos(FILE *restrict f, fpos_t *restrict pos)
+{
+	off_t p = ftello(f);
+
+	if (p < 0)
+		return -1;
+	*pos = p;
+	return 0;
+}
+
+int fsetpos(FILE *f, const fpos_t *pos)
+{
+	return fseeko(f, *pos, SEEK_SET);
+}
+
+int feof(FILE *f) { return !!(f->flags & F_EOF); }
+int ferror(FILE *f) { return !!(f->flags & F_ERR); }
+void clearerr(FILE *f) { f->flags &= ~(F_EOF | F_ERR); }
+int fileno(FILE *f) { return f->fd; }
+
+int remove(const char *path)
+{
+	if (unlink(path) == 0)
+		return 0;
+	if (errno == EISDIR)
+		return rmdir(path);
+	return -1;
+}
+
+/* ------------------------------------------------------- printf family */
+
+static void file_put(struct __fmt_sink *s, const char *p, size_t n)
+{
+	if (fwrite(p, 1, n, s->ctx) != n)
+		s->error = 1;
+}
+
+int vfprintf(FILE *restrict f, const char *restrict fmt, va_list ap)
+{
+	struct __fmt_sink sink = { .put = file_put, .ctx = f };
+	int n = __vformat(&sink, fmt, ap);
+
+	return sink.error ? -1 : n;
+}
+
+int fprintf(FILE *restrict f, const char *restrict fmt, ...)
+{
+	va_list ap;
+	int n;
+
+	va_start(ap, fmt);
+	n = vfprintf(f, fmt, ap);
+	va_end(ap);
+	return n;
+}
+
+int vprintf(const char *restrict fmt, va_list ap)
+{
+	return vfprintf(stdout, fmt, ap);
+}
+
+int printf(const char *restrict fmt, ...)
+{
+	va_list ap;
+	int n;
+
+	va_start(ap, fmt);
+	n = vfprintf(stdout, fmt, ap);
+	va_end(ap);
+	return n;
+}
+
+static void fd_put(struct __fmt_sink *s, const char *p, size_t n)
+{
+	int fd = (int)(long)s->ctx;
+
+	while (n) {
+		ssize_t w = write(fd, p, n);
+		if (w < 0) {
+			if (errno == EINTR)
+				continue;
+			s->error = 1;
+			return;
+		}
+		p += w;
+		n -= w;
+	}
+}
+
+int vdprintf(int fd, const char *restrict fmt, va_list ap)
+{
+	struct __fmt_sink sink = { .put = fd_put, .ctx = (void *)(long)fd };
+	int n = __vformat(&sink, fmt, ap);
+
+	return sink.error ? -1 : n;
+}
+
+int dprintf(int fd, const char *restrict fmt, ...)
+{
+	va_list ap;
+	int n;
+
+	va_start(ap, fmt);
+	n = vdprintf(fd, fmt, ap);
+	va_end(ap);
+	return n;
+}
+
+struct strbuf {
+	char	*buf;
+	size_t	size;	/* bytes available including the terminator */
+	size_t	len;
+};
+
+static void str_put(struct __fmt_sink *s, const char *p, size_t n)
+{
+	struct strbuf *b = s->ctx;
+
+	if (b->len + 1 < b->size) {
+		size_t room = b->size - 1 - b->len;
+		memcpy(b->buf + b->len, p, n < room ? n : room);
+	}
+	b->len += n;
+}
+
+int vsnprintf(char *restrict s, size_t size, const char *restrict fmt,
+    va_list ap)
+{
+	struct strbuf b = { s, size, 0 };
+	struct __fmt_sink sink = { .put = str_put, .ctx = &b };
+	int n = __vformat(&sink, fmt, ap);
+
+	if (size)
+		s[b.len < size ? b.len : size - 1] = '\0';
+	return n;
+}
+
+int snprintf(char *restrict s, size_t size, const char *restrict fmt, ...)
+{
+	va_list ap;
+	int n;
+
+	va_start(ap, fmt);
+	n = vsnprintf(s, size, fmt, ap);
+	va_end(ap);
+	return n;
+}
+
+int vsprintf(char *restrict s, const char *restrict fmt, va_list ap)
+{
+	return vsnprintf(s, INT_MAX, fmt, ap);
+}
+
+int sprintf(char *restrict s, const char *restrict fmt, ...)
+{
+	va_list ap;
+	int n;
+
+	va_start(ap, fmt);
+	n = vsnprintf(s, INT_MAX, fmt, ap);
+	va_end(ap);
+	return n;
+}
+
+int vasprintf(char **restrict s, const char *restrict fmt, va_list ap)
+{
+	va_list ap2;
+	int n;
+
+	va_copy(ap2, ap);
+	n = vsnprintf(NULL, 0, fmt, ap2);
+	va_end(ap2);
+	if (n < 0)
+		return -1;
+	*s = malloc(n + 1);
+	if (!*s)
+		return -1;
+	return vsnprintf(*s, n + 1, fmt, ap);
+}
+
+int asprintf(char **restrict s, const char *restrict fmt, ...)
+{
+	va_list ap;
+	int n;
+
+	va_start(ap, fmt);
+	n = vasprintf(s, fmt, ap);
+	va_end(ap);
+	return n;
+}

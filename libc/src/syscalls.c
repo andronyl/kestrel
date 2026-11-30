@@ -1,0 +1,360 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Thin wrappers around system calls. */
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/times.h>
+#include <sys/utsname.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#include <utime.h>
+
+#include "internal.h"
+
+int errno;
+
+ssize_t read(int fd, void *buf, size_t n) { return __SC3(read, fd, buf, n); }
+ssize_t write(int fd, const void *buf, size_t n)
+{
+	return __SC3(write, fd, buf, n);
+}
+int close(int fd) { return __SC1(close, fd); }
+int dup(int fd) { return __SC1(dup, fd); }
+int dup2(int oldfd, int newfd) { return __SC2(dup2, oldfd, newfd); }
+int pipe(int fds[2]) { return __SC1(pipe, fds); }
+
+int open(const char *path, int flags, ...)
+{
+	mode_t mode = 0;
+
+	if (flags & O_CREAT) {
+		va_list ap;
+		va_start(ap, flags);
+		mode = va_arg(ap, mode_t);
+		va_end(ap);
+	}
+	return __SC3(open, path, flags, mode);
+}
+
+int creat(const char *path, mode_t mode)
+{
+	return open(path, O_WRONLY | O_CREAT | O_TRUNC, mode);
+}
+
+int fcntl(int fd, int cmd, ...)
+{
+	va_list ap;
+	long arg;
+
+	va_start(ap, cmd);
+	arg = va_arg(ap, long);
+	va_end(ap);
+	return __SC3(fcntl, fd, cmd, arg);
+}
+
+int ioctl(int fd, unsigned long req, ...)
+{
+	va_list ap;
+	void *arg;
+
+	va_start(ap, req);
+	arg = va_arg(ap, void *);
+	va_end(ap);
+	return __SC3(ioctl, fd, req, arg);
+}
+
+off_t lseek(int fd, off_t off, int whence)
+{
+	if (__SC3(lseek, fd, &off, whence) < 0)
+		return -1;
+	return off;
+}
+
+int ftruncate(int fd, off_t len)
+{
+	return __SC3(ftruncate, fd, (uint32_t)len, (uint32_t)(len >> 32));
+}
+
+int truncate(const char *path, off_t len)
+{
+	return __SC3(truncate, path, (uint32_t)len, (uint32_t)(len >> 32));
+}
+
+/* Data lives in memory; there is nothing to synchronise. */
+int fsync(int fd)
+{
+	struct stat st;
+	return fstat(fd, &st);
+}
+
+pid_t fork(void) { return __SC0(fork); }
+int execve(const char *path, char *const argv[], char *const envp[])
+{
+	return __SC3(execve, path, argv, envp);
+}
+
+_Noreturn void _exit(int status)
+{
+	__syscall1(SYS_exit, status);
+	__builtin_unreachable();
+}
+
+_Noreturn void _Exit(int status)
+{
+	_exit(status);
+}
+
+pid_t wait(int *status) { return waitpid(-1, status, 0); }
+pid_t waitpid(pid_t pid, int *status, int options)
+{
+	return __SC3(waitpid, pid, status, options);
+}
+
+pid_t getpid(void) { return __syscall0(SYS_getpid); }
+pid_t getppid(void) { return __syscall0(SYS_getppid); }
+pid_t getpgrp(void) { return __syscall1(SYS_getpgid, 0); }
+pid_t getpgid(pid_t pid) { return __SC1(getpgid, pid); }
+int setpgid(pid_t pid, pid_t pgid) { return __SC2(setpgid, pid, pgid); }
+pid_t setsid(void) { return __SC0(setsid); }
+pid_t getsid(pid_t pid) { return __SC1(getsid, pid); }
+uid_t getuid(void) { return __syscall0(SYS_getuid); }
+uid_t geteuid(void) { return __syscall0(SYS_geteuid); }
+gid_t getgid(void) { return __syscall0(SYS_getgid); }
+gid_t getegid(void) { return __syscall0(SYS_getegid); }
+int setuid(uid_t uid) { return __SC1(setuid, uid); }
+int setgid(gid_t gid) { return __SC1(setgid, gid); }
+
+int getgroups(int size, gid_t list[])
+{
+	(void)size, (void)list;
+	return 0;
+}
+
+int chdir(const char *path) { return __SC1(chdir, path); }
+int fchdir(int fd) { return __SC1(fchdir, fd); }
+
+char *getcwd(char *buf, size_t size)
+{
+	if (__SC2(getcwd, buf, size) < 0)
+		return NULL;
+	return buf;
+}
+
+int access(const char *path, int mode) { return __SC2(access, path, mode); }
+int link(const char *a, const char *b) { return __SC2(link, a, b); }
+int symlink(const char *a, const char *b) { return __SC2(symlink, a, b); }
+ssize_t readlink(const char *restrict path, char *restrict buf, size_t size)
+{
+	return __SC3(readlink, path, buf, size);
+}
+int unlink(const char *path) { return __SC1(unlink, path); }
+int rmdir(const char *path) { return __SC1(rmdir, path); }
+int rename(const char *a, const char *b) { return __SC2(rename, a, b); }
+int chown(const char *path, uid_t uid, gid_t gid)
+{
+	return __SC4(chown, path, uid, gid, 1);
+}
+int lchown(const char *path, uid_t uid, gid_t gid)
+{
+	return __SC4(chown, path, uid, gid, 0);
+}
+int fchown(int fd, uid_t uid, gid_t gid)
+{
+	return __SC3(fchown, fd, uid, gid);
+}
+
+int stat(const char *restrict path, struct stat *restrict st)
+{
+	return __SC2(stat, path, st);
+}
+int lstat(const char *restrict path, struct stat *restrict st)
+{
+	return __SC2(lstat, path, st);
+}
+int fstat(int fd, struct stat *st) { return __SC2(fstat, fd, st); }
+int mkdir(const char *path, mode_t mode) { return __SC2(mkdir, path, mode); }
+int mknod(const char *path, mode_t mode, dev_t dev)
+{
+	return __SC3(mknod, path, mode, dev);
+}
+int mkfifo(const char *path, mode_t mode)
+{
+	return mknod(path, S_IFIFO | (mode & 07777), 0);
+}
+int chmod(const char *path, mode_t mode) { return __SC2(chmod, path, mode); }
+int fchmod(int fd, mode_t mode) { return __SC2(fchmod, fd, mode); }
+mode_t umask(mode_t mask) { return __syscall1(SYS_umask, mask); }
+
+int utimensat(int dirfd, const char *path, const struct timespec times[2],
+    int flags)
+{
+	if (dirfd != AT_FDCWD || flags) {
+		errno = EINVAL;
+		return -1;
+	}
+	return __SC2(utimens, path, times);
+}
+
+int utime(const char *path, const struct utimbuf *times)
+{
+	struct timespec ts[2];
+
+	if (!times)
+		return utimensat(AT_FDCWD, path, NULL, 0);
+	ts[0] = (struct timespec){ .tv_sec = times->actime };
+	ts[1] = (struct timespec){ .tv_sec = times->modtime };
+	return utimensat(AT_FDCWD, path, ts, 0);
+}
+
+int kill(pid_t pid, int sig) { return __SC2(kill, pid, sig); }
+
+int killpg(pid_t pgrp, int sig)
+{
+	if (pgrp <= 1) {
+		errno = EINVAL;
+		return -1;
+	}
+	return kill(-pgrp, sig);
+}
+
+int raise(int sig) { return kill(getpid(), sig); }
+
+unsigned alarm(unsigned seconds) { return __syscall1(SYS_alarm, seconds); }
+int pause(void) { return __SC0(pause); }
+
+int clock_gettime(clockid_t clk, struct timespec *ts)
+{
+	return __SC2(clock_gettime, clk, ts);
+}
+
+int nanosleep(const struct timespec *req, struct timespec *rem)
+{
+	return __SC2(nanosleep, req, rem);
+}
+
+clock_t times(struct tms *buf)
+{
+	struct __k_tms k;
+	long r = __SC1(times, &k);
+
+	if (r < 0)
+		return -1;
+	buf->tms_utime = k.tms_utime;
+	buf->tms_stime = k.tms_stime;
+	buf->tms_cutime = k.tms_cutime;
+	buf->tms_cstime = k.tms_cstime;
+	return r;
+}
+
+int uname(struct utsname *buf) { return __SC1(uname, buf); }
+
+int gethostname(char *name, size_t len)
+{
+	struct utsname u;
+	size_t n;
+
+	if (uname(&u) < 0)
+		return -1;
+	n = 0;
+	while (u.nodename[n])
+		n++;
+	if (n + 1 > len) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	for (size_t i = 0; i <= n; i++)
+		name[i] = u.nodename[i];
+	return 0;
+}
+
+int gettimeofday(struct timeval *restrict tv, void *restrict tz)
+{
+	struct timespec ts;
+	(void)tz;
+
+	if (clock_gettime(CLOCK_REALTIME, &ts) < 0)
+		return -1;
+	tv->tv_sec = ts.tv_sec;
+	tv->tv_usec = ts.tv_nsec / 1000;
+	return 0;
+}
+
+static uintptr_t cur_brk;
+
+int brk(void *addr)
+{
+	uintptr_t r = __syscall1(SYS_brk, (long)addr);
+
+	cur_brk = r;
+	if (r < (uintptr_t)addr) {
+		errno = ENOMEM;
+		return -1;
+	}
+	return 0;
+}
+
+void *sbrk(intptr_t increment)
+{
+	uintptr_t old;
+
+	if (!cur_brk)
+		cur_brk = __syscall1(SYS_brk, 0);
+	old = cur_brk;
+	if (increment == 0)
+		return (void *)old;
+	if ((increment > 0 && old + increment < old) ||
+	    (increment < 0 && old < (uintptr_t)-increment) ||
+	    brk((void *)(old + increment)) < 0) {
+		errno = ENOMEM;
+		return (void *)-1;
+	}
+	return (void *)old;
+}
+
+long sysconf(int name)
+{
+	switch (name) {
+	case _SC_ARG_MAX:	return 131072;
+	case _SC_CHILD_MAX:	return 64;
+	case _SC_CLK_TCK:	return __K_CLK_TCK;
+	case _SC_NGROUPS_MAX:	return 0;
+	case _SC_OPEN_MAX:	return 64;
+	case _SC_PAGESIZE:	return 4096;
+	case _SC_LINE_MAX:	return 2048;
+	default:
+		errno = EINVAL;
+		return -1;
+	}
+}
+
+long fpathconf(int fd, int name)
+{
+	(void)fd;
+	switch (name) {
+	case _PC_LINK_MAX:	return 65535;
+	case _PC_MAX_CANON:	return 512;
+	case _PC_MAX_INPUT:	return 1024;
+	case _PC_NAME_MAX:	return 255;
+	case _PC_PATH_MAX:	return 4096;
+	case _PC_PIPE_BUF:	return 4096;
+	default:
+		errno = EINVAL;
+		return -1;
+	}
+}
+
+long pathconf(const char *path, int name)
+{
+	struct stat st;
+
+	if (stat(path, &st) < 0)
+		return -1;
+	return fpathconf(-1, name);
+}
