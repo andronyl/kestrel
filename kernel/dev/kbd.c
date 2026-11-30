@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* PS/2 keyboard, scan code set 1, US layout. */
+#include <proc.h>
 #include <trap.h>
 #include <tty.h>
 #include <x86.h>
@@ -54,9 +55,23 @@ static void extended_key(uint8_t sc)
 	}
 }
 
+void kbd_reset_state(void)
+{
+	shift = ctrl = alt = extended = false;
+}
+
 static void kbd_irq(void)
 {
+	uint8_t status = inb(KBD_STATUS);
+
+	/* Mouse bytes share the port; the mouse interrupt reads those. */
+	if (!(status & 1) || (status & 0x20))
+		return;
+
 	uint8_t sc = inb(KBD_DATA);
+
+	if (kbd_raw_input(sc))
+		return;
 
 	if (sc == SC_EXTENDED) {
 		extended = true;
@@ -85,6 +100,11 @@ static void kbd_irq(void)
 
 	if (release) {
 		extended = false;
+		return;
+	}
+	if (sc == 0x54 && alt) {		/* Alt+SysRq */
+		extended = false;
+		proc_dump();
 		return;
 	}
 	if (extended) {

@@ -55,6 +55,19 @@ void console_write_raw(const char *s, size_t n);
 /* dev/vga.c */
 void vga_init(void);
 void vga_putc(char c);
+int vga_set_graphics(bool on);
+bool vga_graphics(void);
+
+/* dev/fb.c */
+void fb_init(void);
+bool fb_present(void);
+void fb_show(bool on);
+extern const struct file_ops fb_fops;
+
+/* dev/input.c */
+void mouse_init(void);
+bool kbd_raw_input(uint8_t sc);
+extern const struct file_ops kbd_fops, mouse_fops;
 
 /* dev/serial.c */
 void serial_init(void);
@@ -63,5 +76,6 @@ void serial_enable_irq(void);
 
 /* dev/kbd.c */
 void kbd_init(void);
+void kbd_reset_state(void);
 
 #endif

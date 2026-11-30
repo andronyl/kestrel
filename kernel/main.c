@@ -98,6 +98,8 @@ __noreturn void kmain(uint32_t magic, uint32_t mbi_phys)
 	pit_init();
 	console_init();
 	kbd_init();
+	mouse_init();
+	fb_init();
 	serial_enable_irq();
 
 	proc_init();

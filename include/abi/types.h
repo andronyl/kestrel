@@ -8,6 +8,7 @@
 #define _ABI_TYPES_H
 
 typedef __INT32_TYPE__		__k_int32;
+typedef __UINT16_TYPE__		__k_uint16;
 typedef __UINT32_TYPE__		__k_uint32;
 typedef __INT64_TYPE__		__k_int64;
 typedef __UINT64_TYPE__		__k_uint64;

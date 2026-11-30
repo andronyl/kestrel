@@ -8,6 +8,8 @@
 #include <tty.h>
 #include <vfs.h>
 
+#include <abi/fb.h>
+
 struct chrdev {
 	const char		*name;
 	dev_t			rdev;
@@ -98,9 +100,46 @@ static int devtty_open(struct inode *ino, struct file *f)
 	return tty_open(current->ctty, f);
 }
 
+/*
+ * The open file that put the console into graphics mode.  When it is
+ * closed for the last time (the X server exits or crashes), the console
+ * goes back to text.
+ */
+static struct file *graphics_owner;
+
+static int console_ioctl(struct file *f, unsigned long req, void *arg)
+{
+	int mode, err;
+
+	switch (req) {
+	case KDGETMODE:
+		mode = vga_graphics() ? KD_GRAPHICS : KD_TEXT;
+		return copy_to_user(arg, &mode, sizeof(mode));
+	case KDSETMODE:
+		/* Takes its argument by value, as on other systems. */
+		mode = (int)(uintptr_t)arg;
+		if (mode != KD_TEXT && mode != KD_GRAPHICS)
+			return -EINVAL;
+		if ((err = vga_set_graphics(mode == KD_GRAPHICS)) != 0)
+			return err;
+		graphics_owner = mode == KD_GRAPHICS ? f : NULL;
+		return 0;
+	default:
+		return tty_ioctl(f, req, arg);
+	}
+}
+
+static void console_release(struct file *f)
+{
+	if (f == graphics_owner) {
+		vga_set_graphics(false);
+		graphics_owner = NULL;
+	}
+}
+
 static const struct file_ops console_fops = {
-	.open = console_open, .read = tty_read, .write = tty_write,
-	.ioctl = tty_ioctl, .poll = tty_poll,
+	.open = console_open, .release = console_release, .read = tty_read,
+	.write = tty_write, .ioctl = console_ioctl, .poll = tty_poll,
 };
 static const struct file_ops devtty_fops = {
 	.open = devtty_open, .read = tty_read, .write = tty_write,
@@ -115,6 +154,9 @@ static struct chrdev devices[] = {
 	{ "urandom", MKDEV(1, 9), 0444, &random_fops,  NULL },
 	{ "tty",     MKDEV(5, 0), 0666, &devtty_fops,  NULL },
 	{ "console", MKDEV(5, 1), 0620, &console_fops, NULL },
+	{ "fb0",     MKDEV(29, 0), 0660, &fb_fops,     NULL },
+	{ "kbd",     MKDEV(10, 1), 0600, &kbd_fops,    NULL },
+	{ "mouse",   MKDEV(10, 2), 0660, &mouse_fops,  NULL },
 };
 
 static struct inode *devfs_root;

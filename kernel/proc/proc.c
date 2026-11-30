@@ -333,3 +333,29 @@ pid_t proc_wait(pid_t pid, int *status, int options, struct __k_tms *usage)
 			return err;
 	}
 }
+
+/*
+ * Print the process table on the console.  Bound to Alt+SysRq on the
+ * keyboard (dev/kbd.c), for seeing what a stuck system is waiting for.
+ */
+void proc_dump(void)
+{
+	static const char *const states[] = {
+		[P_UNUSED] = "unused", [P_EMBRYO] = "embryo",
+		[P_RUNNABLE] = "runnable", [P_RUNNING] = "running",
+		[P_SLEEPING] = "sleeping", [P_STOPPED] = "stopped",
+		[P_ZOMBIE] = "zombie",
+	};
+
+	printk("  PID  PPID STATE     CHAN       EIP      NAME\n");
+	for (int i = 0; i < NPROC; i++) {
+		struct proc *p = &ptable[i];
+		if (p->state == P_UNUSED)
+			continue;
+		printk("%5d %5d %-9s %08x   %08x %s%s\n", p->pid,
+		    p->parent ? p->parent->pid : 0, states[p->state],
+		    (unsigned)(uintptr_t)p->chan,
+		    p->tf ? (unsigned)p->tf->eip : 0, p->name,
+		    p->chan == &poll_chan ? " (poll)" : "");
+	}
+}

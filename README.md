@@ -83,9 +83,12 @@ The kernel is a Multiboot ELF, so other Multiboot loaders work too. Pass
 - `/proc/<pid>/fd` and `/dev/fd`, and `/proc/<pid>/exe`
 - A termios line discipline: canonical editing (erase, word-erase,
   kill, EOF), echo, `VMIN`/`VTIME`, and `^C`/`^\`/`^Z` signals
-- Drivers for VGA text mode with ANSI escapes, the PS/2 keyboard,
-  the 16550 UART, the 8254 timer and the CMOS clock
-- 86 system calls; [docs/design.md](docs/design.md) lists them
+- Drivers for VGA text mode with ANSI escapes, the PS/2 keyboard and
+  mouse, the 16550 UART, the 8254 timer, the CMOS clock, and a frame
+  buffer (`/dev/fb0`) on the Bochs/VirtualBox graphics adapter
+- `mmap`, `munmap` and `mprotect`: anonymous and file mappings, shared
+  or private, and device memory
+- 93 system calls; [docs/design.md](docs/design.md) lists them
 
 **C library** (`libc/`): stdio, a `printf`/`scanf` family including
 floating point, `malloc`, strings, `stdlib`, wrappers for every system
@@ -130,7 +133,6 @@ the test suite checks behaviour against it, but a lot does not exist yet:
 
 - **No threads.** There is no `pthread_*`, so each process is single
   threaded.
-- **No `mmap`.** Memory comes from `brk`, and shared memory is unsupported.
 - **No sockets or networking.** The headers exist so that programs build,
   but the calls fail.
 - **No persistent storage.** There are no disk drivers. Everything lives in

@@ -116,6 +116,7 @@ struct proc *proc_find(pid_t pid);
 void proc_set_name(struct proc *p, const char *path);
 void proc_set_exe(struct proc *p, char *exe);
 void proc_spawn_init(const char *path);
+void proc_dump(void);
 __noreturn void proc_exit(int status);
 pid_t proc_fork(void);
 pid_t proc_wait(pid_t pid, int *status, int options, struct __k_tms *usage);

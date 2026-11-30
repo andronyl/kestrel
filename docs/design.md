@@ -137,7 +137,7 @@ crosses mount points in both directions via `inode->mounted` and
 | File system | Purpose |
 |---|---|
 | tmpfs (`fs/tmpfs.c`) | The root. Files are heap buffers; directories are linked lists. |
-| devfs (`fs/devfs.c`) | `/dev`: `null`, `zero`, `full`, `random`, `urandom`, `tty`, `console`, and `fd` (a link to `/proc/self/fd`). |
+| devfs (`fs/devfs.c`) | `/dev`: `null`, `zero`, `full`, `random`, `urandom`, `tty`, `console`, `fb0`, `kbd`, `mouse`, and `fd` (a link to `/proc/self/fd`). |
 | procfs (`fs/procfs.c`) | `/proc`: `uptime`, `meminfo`, `mounts`, `self`, and per process `stat`, `exe` and `fd/`. |
 
 Opening `/proc/<pid>/fd/<n>` does not open the file again: the inode's
@@ -173,6 +173,28 @@ Job control follows XCU 2.11. The first terminal a session leader opens
 process that reads it gets `SIGTTIN`; one that writes to it gets
 `SIGTTOU` if `TOSTOP` is set. When the controlling process exits, the
 foreground group gets `SIGHUP`.
+
+## Graphics and input
+
+`dev/fb.c` drives the Bochs graphics adapter, which QEMU's standard VGA
+and VirtualBox's VBoxVGA both emulate: a few mode registers behind I/O
+ports `0x1ce`/`0x1cf`, and a linear frame buffer at PCI BAR 0, found by
+scanning PCI configuration space (`dev/pci.c`). `/dev/fb0` speaks the
+Linux fbdev ioctls (`FBIOGET_VSCREENINFO` and friends), since that is
+what X servers expect, and `mmap()` maps the frame buffer directly.
+
+The adapter is switched on only while the console is in graphics mode
+(`KDSETMODE` on `/dev/console`). In that mode console output goes to a
+shadow buffer. The frame buffer overwrites the VGA font and text memory,
+so `dev/vga.c` saves the VGA registers, palette and font at boot and puts
+them back when the console returns to text. If the program that switched
+to graphics exits without switching back, closing its descriptor does it.
+
+`/dev/kbd` passes raw scan codes to a program that does its own keyboard
+handling; while it is open the console gets no keys. `/dev/mouse` gives
+PS/2 mouse packets, normalised to the four-byte IntelliMouse format.
+Alt+SysRq prints the process table, for finding out what a stuck system
+is waiting for.
 
 ## System calls
 
