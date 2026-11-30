@@ -6,6 +6,12 @@
 #include <stddef.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/resource.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
 #include <sys/utsname.h>
 #include <termios.h>
 #include <time.h>
@@ -42,3 +48,24 @@ SAME_FIELD(termios, __k_termios, c_ispeed);
 
 SAME_SIZE(winsize, __k_winsize);
 SAME_SIZE(utsname, __k_utsname);
+
+SAME_SIZE(flock, __k_flock);
+SAME_FIELD(flock, __k_flock, l_start);
+SAME_FIELD(flock, __k_flock, l_len);
+SAME_FIELD(flock, __k_flock, l_pid);
+SAME_SIZE(pollfd, __k_pollfd);
+SAME_SIZE(timeval, __k_timeval);
+SAME_SIZE(rlimit, __k_rlimit);
+SAME_SIZE(rusage, __k_rusage);
+SAME_FIELD(rusage, __k_rusage, ru_stime);
+SAME_FIELD(rusage, __k_rusage, ru_nivcsw);
+
+_Static_assert(sizeof(siginfo_t) == sizeof(struct __k_siginfo), "siginfo");
+_Static_assert(offsetof(siginfo_t, si_addr) ==
+    offsetof(struct __k_siginfo, si_addr), "siginfo.si_addr");
+_Static_assert(offsetof(siginfo_t, si_status) ==
+    offsetof(struct __k_siginfo, si_status), "siginfo.si_status");
+
+SAME_SIZE(statvfs, __k_statvfs);
+SAME_FIELD(statvfs, __k_statvfs, f_files);
+SAME_FIELD(statvfs, __k_statvfs, f_namemax);

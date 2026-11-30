@@ -15,12 +15,35 @@ typedef void		(*sighandler_t)(int);
 #define SIG_IGN		((sighandler_t)__SIG_IGN)
 #define SIG_ERR		((sighandler_t)__SIG_ERR)
 
+typedef struct {
+	int		si_signo;
+	int		si_errno;
+	int		si_code;
+	pid_t		si_pid;
+	uid_t		si_uid;
+	void		*si_addr;
+	int		si_status;
+	long		si_band;
+	int		__pad[8];
+} siginfo_t;
+
+union sigval {
+	int	sival_int;
+	void	*sival_ptr;
+};
+
 struct sigaction {
-	void		(*sa_handler)(int);
+	union {
+		void	(*__handler)(int);
+		void	(*__sigaction)(int, siginfo_t *, void *);
+	} __u;
 	sigset_t	sa_mask;
 	int		sa_flags;
 	void		(*sa_restorer)(void);
 };
+
+#define sa_handler	__u.__handler
+#define sa_sigaction	__u.__sigaction
 
 sighandler_t signal(int sig, sighandler_t handler);
 int sigaction(int sig, const struct sigaction *restrict act,

@@ -5,6 +5,7 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -188,6 +189,8 @@ double strtod(const char *restrict s, char **restrict end)
 double atof(const char *s) { return strtod(s, NULL); }
 
 int abs(int i) { return i < 0 ? -i : i; }
+intmax_t imaxabs(intmax_t i) { return i < 0 ? -i : i; }
+imaxdiv_t imaxdiv(intmax_t a, intmax_t b) { return (imaxdiv_t){ a / b, a % b }; }
 long labs(long i) { return i < 0 ? -i : i; }
 long long llabs(long long i) { return i < 0 ? -i : i; }
 div_t div(int a, int b) { return (div_t){ a / b, a % b }; }
@@ -217,6 +220,72 @@ int rand_r(unsigned *seed)
 	x ^= x << 5;
 	*seed = x;
 	return (int)(x & RAND_MAX);
+}
+
+/*
+ * random(): the additive lagged Fibonacci generator of BSD,
+ * x[i] = x[i-3] + x[i-31] (mod 2^32), returning the top 31 bits.  The
+ * state array may be supplied with initstate(); we always use degree 31,
+ * so a state shorter than that is refused.
+ */
+#define RANDOM_DEG	31
+#define RANDOM_SEP	3
+
+static uint32_t random_table[RANDOM_DEG];
+static uint32_t *rstate = random_table;
+static int rfront = RANDOM_SEP, rrear = 0;
+
+void srandom(unsigned seed)
+{
+	rstate[0] = seed ? seed : 1;
+	/* Park-Miller seeding, as BSD does, for a well-mixed start. */
+	for (int i = 1; i < RANDOM_DEG; i++) {
+		int32_t hi = (int32_t)rstate[i - 1] / 127773;
+		int32_t lo = (int32_t)rstate[i - 1] % 127773;
+		int32_t w = 16807 * lo - 2836 * hi;
+		rstate[i] = w < 0 ? w + 2147483647 : w;
+	}
+	rfront = RANDOM_SEP;
+	rrear = 0;
+	for (int i = 0; i < 10 * RANDOM_DEG; i++)
+		random();
+}
+
+long random(void)
+{
+	static bool seeded;
+
+	if (!seeded) {
+		seeded = true;
+		if (rstate == random_table)
+			srandom(1);
+	}
+	rstate[rfront] += rstate[rrear];
+	uint32_t r = rstate[rfront] >> 1;
+	rfront = (rfront + 1) % RANDOM_DEG;
+	rrear = (rrear + 1) % RANDOM_DEG;
+	return r;
+}
+
+char *initstate(unsigned seed, char *state, size_t n)
+{
+	char *old = (char *)rstate;
+
+	if (n < RANDOM_DEG * sizeof(uint32_t)) {
+		errno = EINVAL;
+		return NULL;
+	}
+	rstate = (uint32_t *)(void *)state;
+	srandom(seed);
+	return old;
+}
+
+char *setstate(char *state)
+{
+	char *old = (char *)rstate;
+
+	rstate = (uint32_t *)(void *)state;
+	return old;
 }
 
 /* ---------------------------------------------------------- environment */
@@ -558,6 +627,24 @@ static int fill_template(char *tmpl)
 	for (size_t i = len - 6; i < len; i++)
 		tmpl[i] = chars[rand_r(&seed) % (sizeof(chars) - 1)];
 	return 0;
+}
+
+/* Unsafe by design (the name can be taken before it is used); provided
+ * for old programs.  New code should use mkstemp(). */
+char *mktemp(char *tmpl)
+{
+	struct stat st;
+
+	for (int tries = 0; tries < 100; tries++) {
+		if (fill_template(tmpl) < 0) {
+			tmpl[0] = '\0';
+			return tmpl;
+		}
+		if (lstat(tmpl, &st) < 0 && errno == ENOENT)
+			return tmpl;
+	}
+	tmpl[0] = '\0';
+	return tmpl;
 }
 
 int mkstemp(char *tmpl)

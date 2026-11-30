@@ -7,7 +7,8 @@
 #define EXIT_SUCCESS	0
 #define EXIT_FAILURE	1
 #define RAND_MAX	0x7fffffff
-#define MB_CUR_MAX	1
+#define MB_CUR_MAX	(__mb_cur_max())
+size_t __mb_cur_max(void);
 
 typedef struct { int quot, rem; } div_t;
 typedef struct { long quot, rem; } ldiv_t;
@@ -45,6 +46,16 @@ lldiv_t lldiv(long long a, long long b);
 int rand(void);
 int rand_r(unsigned *seed);
 void srand(unsigned seed);
+long random(void);
+void srandom(unsigned seed);
+char *initstate(unsigned seed, char *state, size_t n);
+char *setstate(char *state);
+
+int mblen(const char *s, size_t n);
+int mbtowc(wchar_t *restrict pwc, const char *restrict s, size_t n);
+int wctomb(char *s, wchar_t wc);
+size_t mbstowcs(wchar_t *restrict dst, const char *restrict src, size_t n);
+size_t wcstombs(char *restrict dst, const wchar_t *restrict src, size_t n);
 
 char *getenv(const char *name);
 int setenv(const char *name, const char *value, int overwrite);
@@ -59,6 +70,7 @@ void *bsearch(const void *key, const void *base, size_t n, size_t size,
 int system(const char *command);
 char *realpath(const char *restrict path, char *restrict resolved);
 int mkstemp(char *tmpl);
+char *mktemp(char *tmpl);
 char *mkdtemp(char *tmpl);
 
 #endif

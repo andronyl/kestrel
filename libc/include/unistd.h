@@ -49,6 +49,7 @@ int pipe(int fds[2]);
 int ftruncate(int fd, off_t len);
 int truncate(const char *path, off_t len);
 int fsync(int fd);
+void sync(void);
 int isatty(int fd);
 char *ttyname(int fd);
 
@@ -56,6 +57,7 @@ pid_t fork(void);
 int execve(const char *path, char *const argv[], char *const envp[]);
 int execv(const char *path, char *const argv[]);
 int execvp(const char *file, char *const argv[]);
+int execvpe(const char *file, char *const argv[], char *const envp[]);
 int execl(const char *path, const char *arg, ...);
 int execlp(const char *file, const char *arg, ...);
 int execle(const char *path, const char *arg, ...);
@@ -76,6 +78,17 @@ gid_t getgid(void);
 gid_t getegid(void);
 int setuid(uid_t uid);
 int setgid(gid_t gid);
+int seteuid(uid_t uid);
+int setegid(gid_t gid);
+int setreuid(uid_t ruid, uid_t euid);
+int setregid(gid_t rgid, gid_t egid);
+int nice(int incr);
+int lockf(int fd, int cmd, off_t len);
+
+#define F_ULOCK	0
+#define F_LOCK	1
+#define F_TLOCK	2
+#define F_TEST	3
 int getgroups(int size, gid_t list[]);
 char *getlogin(void);
 
@@ -89,6 +102,14 @@ ssize_t readlink(const char *restrict path, char *restrict buf, size_t size);
 int unlink(const char *path);
 int rmdir(const char *path);
 int chown(const char *path, uid_t uid, gid_t gid);
+int faccessat(int dirfd, const char *path, int mode, int flag);
+int unlinkat(int dirfd, const char *path, int flag);
+int linkat(int olddirfd, const char *oldpath, int newdirfd,
+    const char *newpath, int flag);
+int symlinkat(const char *target, int dirfd, const char *path);
+ssize_t readlinkat(int dirfd, const char *restrict path, char *restrict buf,
+    size_t size);
+int fchownat(int dirfd, const char *path, uid_t uid, gid_t gid, int flag);
 int lchown(const char *path, uid_t uid, gid_t gid);
 int fchown(int fd, uid_t uid, gid_t gid);
 

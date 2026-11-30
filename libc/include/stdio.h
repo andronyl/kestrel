@@ -99,5 +99,7 @@ void perror(const char *msg);
 
 int remove(const char *path);
 int rename(const char *oldpath, const char *newpath);
+int renameat(int olddirfd, const char *oldpath, int newdirfd,
+    const char *newpath);
 
 #endif

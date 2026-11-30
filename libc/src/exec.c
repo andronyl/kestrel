@@ -15,9 +15,10 @@ int execv(const char *path, char *const argv[])
 
 /*
  * Search PATH as POSIX describes.  A file that exists but is not a valid
- * executable is run as a shell script.
+ * executable is run as a shell script.  PATH comes from the caller's
+ * environment, not from envp, as posix_spawnp requires.
  */
-int execvp(const char *file, char *const argv[])
+int execvpe(const char *file, char *const argv[], char *const envp[])
 {
 	const char *path, *p;
 	char buf[PATH_MAX];
@@ -49,7 +50,7 @@ int execvp(const char *file, char *const argv[])
 				buf[dlen++] = '/';
 			}
 			memcpy(buf + dlen, file, flen + 1);
-			execve(buf, argv, environ);
+			execve(buf, argv, envp);
 			if (errno == ENOEXEC) {
 				file = buf;
 				goto script;
@@ -67,7 +68,7 @@ int execvp(const char *file, char *const argv[])
 	return -1;
 
 direct:
-	execve(file, argv, environ);
+	execve(file, argv, envp);
 	if (errno != ENOEXEC)
 		return -1;
 script: {
@@ -81,10 +82,15 @@ script: {
 	nargv[1] = (char *)file;
 	for (size_t i = 1; i <= argc; i++)
 		nargv[i + 1] = argv[i];
-	execve("/bin/sh", nargv, environ);
+	execve("/bin/sh", nargv, envp);
 	free(nargv);
 	return -1;
 	}
+}
+
+int execvp(const char *file, char *const argv[])
+{
+	return execvpe(file, argv, environ);
 }
 
 static char **collect(const char *arg0, va_list ap, char ***envp)

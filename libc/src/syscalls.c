@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -54,7 +55,7 @@ int fcntl(int fd, int cmd, ...)
 	long arg;
 
 	va_start(ap, cmd);
-	arg = va_arg(ap, long);
+	arg = va_arg(ap, long);	/* an int or a pointer: both fit */
 	va_end(ap);
 	return __SC3(fcntl, fd, cmd, arg);
 }
@@ -87,11 +88,15 @@ int truncate(const char *path, off_t len)
 	return __SC3(truncate, path, (uint32_t)len, (uint32_t)(len >> 32));
 }
 
-/* Data lives in memory; there is nothing to synchronise. */
+/* All file systems live in memory: there is never anything to write back. */
 int fsync(int fd)
 {
 	struct stat st;
 	return fstat(fd, &st);
+}
+
+void sync(void)
+{
 }
 
 pid_t fork(void) { return __SC0(fork); }
@@ -195,11 +200,95 @@ mode_t umask(mode_t mask) { return __syscall1(SYS_umask, mask); }
 int utimensat(int dirfd, const char *path, const struct timespec times[2],
     int flags)
 {
-	if (dirfd != AT_FDCWD || flags) {
-		errno = EINVAL;
+	if (!path) {
+		errno = EFAULT;
 		return -1;
 	}
-	return __SC2(utimens, path, times);
+	return __SC4(utimensat, dirfd, path, times, flags);
+}
+
+int futimens(int fd, const struct timespec times[2])
+{
+	return __SC4(utimensat, fd, NULL, times, 0);
+}
+
+int openat(int dirfd, const char *path, int flags, ...)
+{
+	mode_t mode = 0;
+
+	if (flags & O_CREAT) {
+		va_list ap;
+		va_start(ap, flags);
+		mode = va_arg(ap, mode_t);
+		va_end(ap);
+	}
+	return __SC4(openat, dirfd, path, flags, mode);
+}
+
+int fstatat(int dirfd, const char *restrict path, struct stat *restrict st,
+    int flag)
+{
+	return __SC4(fstatat, dirfd, path, st, flag);
+}
+
+int faccessat(int dirfd, const char *path, int mode, int flag)
+{
+	return __SC4(faccessat, dirfd, path, mode, flag);
+}
+
+int mkdirat(int dirfd, const char *path, mode_t mode)
+{
+	return __SC3(mkdirat, dirfd, path, mode);
+}
+
+int mknodat(int dirfd, const char *path, mode_t mode, dev_t dev)
+{
+	return __SC4(mknodat, dirfd, path, mode, dev);
+}
+
+int mkfifoat(int dirfd, const char *path, mode_t mode)
+{
+	return mknodat(dirfd, path, S_IFIFO | (mode & 07777), 0);
+}
+
+int unlinkat(int dirfd, const char *path, int flag)
+{
+	return __SC3(unlinkat, dirfd, path, flag);
+}
+
+int renameat(int olddirfd, const char *oldpath, int newdirfd,
+    const char *newpath)
+{
+	return __SC4(renameat, olddirfd, oldpath, newdirfd, newpath);
+}
+
+int linkat(int olddirfd, const char *oldpath, int newdirfd,
+    const char *newpath, int flag)
+{
+	return __syscall_ret(__syscall5(SYS_linkat, olddirfd, (long)oldpath,
+	    newdirfd, (long)newpath, flag));
+}
+
+int symlinkat(const char *target, int dirfd, const char *path)
+{
+	return __SC3(symlinkat, target, dirfd, path);
+}
+
+ssize_t readlinkat(int dirfd, const char *restrict path, char *restrict buf,
+    size_t size)
+{
+	return __SC4(readlinkat, dirfd, path, buf, size);
+}
+
+int fchmodat(int dirfd, const char *path, mode_t mode, int flag)
+{
+	return __SC4(fchmodat, dirfd, path, mode, flag);
+}
+
+int fchownat(int dirfd, const char *path, uid_t uid, gid_t gid, int flag)
+{
+	return __syscall_ret(__syscall5(SYS_fchownat, dirfd, (long)path, uid,
+	    gid, flag));
 }
 
 int utime(const char *path, const struct utimbuf *times)
@@ -277,12 +366,17 @@ int gethostname(char *name, size_t len)
 int gettimeofday(struct timeval *restrict tv, void *restrict tz)
 {
 	struct timespec ts;
-	(void)tz;
 
 	if (clock_gettime(CLOCK_REALTIME, &ts) < 0)
 		return -1;
 	tv->tv_sec = ts.tv_sec;
 	tv->tv_usec = ts.tv_nsec / 1000;
+	tv->__reserved = 0;
+	if (tz) {
+		struct timezone *z = tz;
+		z->tz_minuteswest = 0;
+		z->tz_dsttime = 0;
+	}
 	return 0;
 }
 
@@ -358,3 +452,7 @@ long pathconf(const char *path, int name)
 		return -1;
 	return fpathconf(-1, name);
 }
+
+int sched_yield(void) { return __SC0(sched_yield); }
+int sched_get_priority_max(int policy) { (void)policy; return 0; }
+int sched_get_priority_min(int policy) { (void)policy; return 0; }

@@ -45,6 +45,14 @@ static inline long __syscall4(long n, long a, long b, long c, long d)
 	return r;
 }
 
+static inline long __syscall5(long n, long a, long b, long c, long d, long e)
+{
+	long r;
+	__asm__ volatile("int $0x80" : "=a"(r)
+	    : "a"(n), "b"(a), "c"(b), "d"(c), "S"(d), "D"(e) : "memory");
+	return r;
+}
+
 /* Turn a raw kernel result into the POSIX "-1 and errno" convention. */
 static inline long __syscall_ret(long r)
 {

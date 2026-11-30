@@ -253,6 +253,29 @@ char *strstr(const char *h, const char *n)
 	return NULL;
 }
 
+char *strcasestr(const char *h, const char *n)
+{
+	size_t len = strlen(n);
+
+	for (; *h; h++)
+		if (strncasecmp(h, n, len) == 0)
+			return (char *)h;
+	return len ? NULL : (char *)h;
+}
+
+void *memmem(const void *haystack, size_t hlen, const void *needle,
+    size_t nlen)
+{
+	const unsigned char *h = haystack, *n = needle;
+
+	if (nlen == 0)
+		return (void *)h;
+	for (size_t i = 0; i + nlen <= hlen; i++)
+		if (h[i] == n[0] && memcmp(h + i, n, nlen) == 0)
+			return (void *)(h + i);
+	return NULL;
+}
+
 size_t strspn(const char *s, const char *accept)
 {
 	size_t n = 0;

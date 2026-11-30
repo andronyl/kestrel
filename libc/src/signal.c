@@ -7,6 +7,13 @@
 
 #include "internal.h"
 
+/*
+ * <signal.h> defines sa_handler as a macro for the union member of the
+ * user's struct; the kernel's struct has a plain field of that name.
+ */
+#undef sa_handler
+#undef sa_sigaction
+
 static int valid(int sig)
 {
 	if (sig <= 0 || sig >= NSIG) {
@@ -24,7 +31,7 @@ int sigaction(int sig, const struct sigaction *restrict act,
 	if (!valid(sig))
 		return -1;
 	if (act) {
-		kact.sa_handler = (unsigned long)act->sa_handler;
+		kact.sa_handler = (unsigned long)act->__u.__handler;
 		kact.sa_mask = act->sa_mask;
 		kact.sa_flags = act->sa_flags | SA_RESTORER;
 		kact.sa_restorer = (unsigned long)__restore_rt;
@@ -33,7 +40,7 @@ int sigaction(int sig, const struct sigaction *restrict act,
 	    oact ? &koact : NULL) < 0)
 		return -1;
 	if (oact) {
-		oact->sa_handler = (void (*)(int))koact.sa_handler;
+		oact->__u.__handler = (void (*)(int))koact.sa_handler;
 		oact->sa_mask = koact.sa_mask;
 		oact->sa_flags = koact.sa_flags & ~SA_RESTORER;
 		oact->sa_restorer = (void (*)(void))koact.sa_restorer;
@@ -44,13 +51,13 @@ int sigaction(int sig, const struct sigaction *restrict act,
 /* BSD semantics: handlers stay installed and interrupted calls restart. */
 sighandler_t signal(int sig, sighandler_t handler)
 {
-	struct sigaction sa = { .sa_handler = handler, .sa_flags = SA_RESTART };
+	struct sigaction sa = { .__u.__handler = handler, .sa_flags = SA_RESTART };
 	struct sigaction old;
 
 	sigemptyset(&sa.sa_mask);
 	if (sigaction(sig, &sa, &old) < 0)
 		return SIG_ERR;
-	return old.sa_handler;
+	return old.__u.__handler;
 }
 
 int sigprocmask(int how, const sigset_t *restrict set,

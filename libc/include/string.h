@@ -3,6 +3,7 @@
 #define _STRING_H
 
 #include <stddef.h>
+#include <strings.h>	/* as on most systems, for older programs */
 
 void *memcpy(void *restrict dst, const void *restrict src, size_t n);
 void *memmove(void *dst, const void *src, size_t n);
@@ -29,6 +30,9 @@ size_t strxfrm(char *restrict dst, const char *restrict src, size_t n);
 char *strchr(const char *s, int c);
 char *strrchr(const char *s, int c);
 char *strstr(const char *haystack, const char *needle);
+char *strcasestr(const char *haystack, const char *needle);
+void *memmem(const void *haystack, size_t hlen, const void *needle,
+    size_t nlen);
 size_t strspn(const char *s, const char *accept);
 size_t strcspn(const char *s, const char *reject);
 char *strpbrk(const char *s, const char *accept);

@@ -21,7 +21,7 @@
 #define LLONG_MAX	9223372036854775807LL
 #define ULLONG_MAX	18446744073709551615ULL
 #define SSIZE_MAX	LONG_MAX
-#define MB_LEN_MAX	1
+#define MB_LEN_MAX	4
 
 /* Run-time invariant values (POSIX <limits.h>) */
 #define ARG_MAX		131072
