@@ -30,6 +30,7 @@ enables paging, and jumps to the higher-half address. `kmain`
     0x00000000  unmapped (NULL dereferences fault)
     0x08048000  program text and data, from the ELF file
          ...    heap: from the end of the image up to brk, demand-zero
+         ...    mmap() areas, allocated downwards from 0xBF7EF000
     0xBF7F0000  stack limit (8 MiB below the stack top)
     0xBFFF0000  stack top, demand-zero, grows down
     0xC0000000  kernel: physical memory mapped linearly, up to 896 MiB
@@ -38,23 +39,38 @@ The kernel half of every page directory is copied from one master
 directory built at boot from 4 MiB pages. Since the kernel never adds
 mappings later, the copies never need to be synchronised.
 
-Physical frames have an 8-bit reference count (`mm/pmm.c`). `fork` makes
+Physical frames have a 16-bit reference count (`mm/pmm.c`). `fork` makes
 every writable page read-only and marks it with a software PTE bit,
 `PTE_COW`, in both parent and child. The first write faults, and
 `as_fault()` either takes the page over (refcount 1) or copies it. The same
 function supplies zero-filled pages for the heap and stack on first touch.
 
+`mmap()` creates areas (`struct vm_area`), kept in a sorted list per
+address space. The program's ELF segments are areas too, so `mprotect()`
+works on them; the heap and stack are not, since they grow on their own.
+Pages are filled in on first touch. An anonymous private page is a
+zeroed frame. A file page is the file's own frame, which tmpfs keeps in a
+per-file table (`getpage`). `MAP_SHARED` maps that frame writable and
+marks the PTE `PTE_SHARED`, so `fork` shares it instead of copying it.
+`MAP_PRIVATE` maps it copy-on-write. Shared anonymous memory is an unnamed
+tmpfs file. Device memory, such as a frame buffer, is mapped with
+`PTE_NOREF`, because those frames are not RAM and have no reference
+count. `PROT_NONE` clears `PTE_U`, which keeps the page but denies user
+access.
+
 The kernel validates user pointers before touching them
 (`mm/uaccess.c`). A range check walks the page tables and resolves any
 copy-on-write or demand-zero pages in the range. The kernel is not
-preemptible and processes are single-threaded, so a range that has been
-checked stays valid for the rest of the system call. The kernel can
-therefore copy to and from user memory with plain `memcpy`, without fault
-recovery.
+preemptible, so a checked range stays valid until the system call sleeps,
+and the kernel copies to and from user memory with plain `memcpy`. If
+another thread unmaps the range while the call sleeps, the kernel's write
+faults. The fault handler then maps a scratch page so the call can
+finish, and the process gets `SIGSEGV` on its way back to user mode.
 
 The kernel heap is one physically contiguous region (a quarter of RAM,
 between 4 and 64 MiB) managed by a boundary-tag allocator with immediate
-coalescing. tmpfs file data lives there too.
+coalescing. It holds kernel objects, but not file data: tmpfs stores that
+in page frames.
 
 ## Processes and scheduling
 
@@ -160,8 +176,8 @@ foreground group gets `SIGHUP`.
 
 ## System calls
 
-Calls use `int $0x80`: the number goes in `%eax` and up to five arguments
-in `%ebx`, `%ecx`, `%edx`, `%esi`, `%edi`. Results in `[-4095, -1]` are
+Calls use `int $0x80`: the number goes in `%eax` and up to six arguments
+in `%ebx`, `%ecx`, `%edx`, `%esi`, `%edi`, `%ebp`. Results in `[-4095, -1]` are
 negated errno values. The numbers are in `include/abi/syscall.h`.
 
 | | |
@@ -172,7 +188,8 @@ negated errno values. The numbers are in `include/abi/syscall.h`.
 | Jobs | `setpgid getpgid setsid getsid` |
 | Signals | `kill sigaction sigprocmask sigpending sigsuspend sigreturn pause alarm` |
 | Time | `nanosleep clock_gettime` |
-| Files | `open close read write lseek dup dup2 pipe fcntl ioctl ftruncate truncate poll statvfs fstatvfs` |
+| Files | `open close read write pread pwrite lseek dup dup2 pipe fcntl ioctl ftruncate truncate poll statvfs fstatvfs` |
+| Memory | `mmap munmap mprotect msync madvise` |
 | Metadata | `stat lstat fstat chmod fchmod chown fchown utimens access umask` |
 | Namespace | `mkdir rmdir mknod unlink link symlink readlink rename getdents chdir fchdir getcwd` |
 | Relative | `openat fstatat faccessat mkdirat mknodat unlinkat renameat linkat symlinkat readlinkat fchmodat fchownat utimensat` |

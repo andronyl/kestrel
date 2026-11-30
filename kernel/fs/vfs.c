@@ -161,8 +161,9 @@ void vfs_init(void)
 }
 
 /*
- * tmpfs keeps file data on the kernel heap, so its capacity is whatever
- * of the heap is left.  The pseudo file systems hold no data at all.
+ * tmpfs keeps file data in page frames, so it can grow until RAM runs
+ * out.  Inodes and directory entries live on the kernel heap.  The pseudo
+ * file systems hold no data at all.
  */
 void vfs_statvfs(struct inode *ino, struct __k_statvfs *st)
 {
@@ -173,8 +174,8 @@ void vfs_statvfs(struct inode *ino, struct __k_statvfs *st)
 	if (ino->dev == DEV_TMPFS) {
 		size_t total, used;
 		kheap_stats(&total, &used);
-		st->f_blocks = total / PAGE_SIZE;
-		st->f_bfree = st->f_bavail = (total - used) / PAGE_SIZE;
+		st->f_bfree = st->f_bavail = pmm_free_pages();
+		st->f_blocks = tmpfs_page_count() + st->f_bfree;
 		/* An inode costs a few hundred bytes of heap. */
 		st->f_ffree = st->f_favail = (total - used) / 256;
 		st->f_files = tmpfs_inode_count() + st->f_ffree;

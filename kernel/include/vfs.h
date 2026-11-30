@@ -43,6 +43,14 @@ struct inode_ops {
 	 */
 	struct file *(*open_existing)(struct inode *ino);
 
+	/*
+	 * Memory mapping: the physical page holding page idx of the file,
+	 * created (zeroed) if the file has a hole there.  The page belongs
+	 * to the file; a caller that keeps it must take its own reference.
+	 * -ENXIO if idx is beyond the end of the file.
+	 */
+	int (*getpage)(struct inode *ino, uint32_t idx, uintptr_t *pa);
+
 	/* Called when the last reference to an unlinked inode is dropped. */
 	void (*evict)(struct inode *ino);
 };
@@ -57,6 +65,11 @@ struct file_ops {
 	int (*ioctl)(struct file *f, unsigned long req, void *arg);
 	/* POLL* bits that are ready now; absent means always ready. */
 	int (*poll)(struct file *f);
+	/*
+	 * Device memory mapping: the physical address of the len bytes at
+	 * offset off, which must be page aligned.
+	 */
+	int (*mmap)(struct file *f, off_t off, size_t len, uintptr_t *phys);
 };
 
 struct inode {
@@ -148,6 +161,8 @@ struct file *file_get(struct file *f);
 void file_put(struct file *f);
 ssize_t file_read(struct file *f, void *buf, size_t n);
 ssize_t file_write(struct file *f, const void *buf, size_t n);
+ssize_t file_pread(struct file *f, void *buf, size_t n, off_t off);
+ssize_t file_pwrite(struct file *f, const void *buf, size_t n, off_t off);
 ssize_t kernel_read(struct inode *ino, void *buf, size_t n, off_t off);
 int fd_alloc(struct proc *p, struct file *f, int min, int fdflags);
 struct file *fd_get(int fd);
@@ -163,6 +178,8 @@ void lock_release(struct inode *ino, pid_t pid);
 /* tmpfs.c */
 struct inode *tmpfs_create_root(void);
 size_t tmpfs_inode_count(void);
+size_t tmpfs_page_count(void);
+struct inode *tmpfs_anon_file(off_t size);
 
 /* devfs.c */
 struct inode *devfs_create_root(void);

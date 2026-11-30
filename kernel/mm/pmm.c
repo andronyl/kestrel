@@ -2,30 +2,28 @@
 /*
  * Physical page frame allocator.
  *
- * Every frame below PHYS_MAP_MAX has an 8-bit reference count.  Zero means
+ * Every frame below PHYS_MAP_MAX has a 16-bit reference count.  Zero means
  * free; FRAME_RESERVED marks frames that are not RAM or that hold the
  * kernel image and boot data.  Reference counts above one arise when
- * fork() shares pages copy-on-write; with at most NPROC processes they
- * cannot overflow.
+ * fork() shares pages copy-on-write, and when a file page is mapped into
+ * several address spaces.
  */
 #include <mm.h>
 #include <multiboot.h>
 #include <proc.h>
 
 #define MAX_FRAMES	(PHYS_MAP_MAX / PAGE_SIZE)
-#define FRAME_RESERVED	0xff
-
-_Static_assert(NPROC < FRAME_RESERVED, "frame refcount may overflow");
+#define FRAME_RESERVED	0xffff
 
 extern char _kernel_start[], _kernel_end[];
 
-static uint8_t frame_ref[MAX_FRAMES];
+static uint16_t frame_ref[MAX_FRAMES];
 static size_t nframes;		/* one past the highest usable frame */
 static size_t total_frames;
 static size_t free_frames;
 static size_t search_hint;
 
-static void mark_range(uintptr_t start, uintptr_t end, uint8_t ref)
+static void mark_range(uintptr_t start, uintptr_t end, uint16_t ref)
 {
 	size_t first = ALIGN_DOWN(start, PAGE_SIZE) / PAGE_SIZE;
 	size_t last = ALIGN_UP(end, PAGE_SIZE) / PAGE_SIZE;
@@ -60,7 +58,7 @@ static void add_ram(uint64_t base, uint64_t len)
 
 void pmm_init(struct multiboot_info *mbi)
 {
-	memset(frame_ref, FRAME_RESERVED, sizeof(frame_ref));
+	memset(frame_ref, 0xff, sizeof(frame_ref));	/* all FRAME_RESERVED */
 
 	if (mbi->flags & MB_INFO_MEM_MAP) {
 		uintptr_t p = mbi->mmap_addr;

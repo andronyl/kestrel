@@ -109,6 +109,17 @@ long sys_fchownat(int dirfd, const char *path, uid_t uid, gid_t gid,
 long sys_utimensat(int dirfd, const char *path,
     const struct __k_timespec *times, int flag);
 
+long sys_pread(int fd, void *buf, size_t n, uint32_t lo, uint32_t hi);
+long sys_pwrite(int fd, const void *buf, size_t n, uint32_t lo, uint32_t hi);
+
+/* sys_mm.c */
+long sys_mmap(uintptr_t addr, size_t len, int prot, int flags, int fd,
+    uint32_t pgoff);
+long sys_munmap(uintptr_t addr, size_t len);
+long sys_mprotect(uintptr_t addr, size_t len, int prot);
+long sys_msync(uintptr_t addr, size_t len, int flags);
+long sys_madvise(uintptr_t addr, size_t len, int advice);
+
 /* sys_poll.c */
 long sys_poll(struct __k_pollfd *fds, unsigned nfds, int timeout_ms);
 

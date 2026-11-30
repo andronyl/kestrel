@@ -32,6 +32,33 @@ long sys_read(int fd, void *buf, size_t n)
 	return file_read(f, buf, n);
 }
 
+/* The 64-bit offset arrives as two registers, low word first. */
+long sys_pread(int fd, void *buf, size_t n, uint32_t lo, uint32_t hi)
+{
+	struct file *f = fd_get(fd);
+
+	if (!f)
+		return -EBADF;
+	if (n > SSIZE_MAX)
+		return -EINVAL;
+	if (uaccess_ok(buf, n, true))
+		return -EFAULT;
+	return file_pread(f, buf, n, (off_t)((uint64_t)hi << 32 | lo));
+}
+
+long sys_pwrite(int fd, const void *buf, size_t n, uint32_t lo, uint32_t hi)
+{
+	struct file *f = fd_get(fd);
+
+	if (!f)
+		return -EBADF;
+	if (n > SSIZE_MAX)
+		return -EINVAL;
+	if (uaccess_ok(buf, n, false))
+		return -EFAULT;
+	return file_pwrite(f, buf, n, (off_t)((uint64_t)hi << 32 | lo));
+}
+
 long sys_write(int fd, const void *buf, size_t n)
 {
 	struct file *f = fd_get(fd);

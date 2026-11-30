@@ -4,9 +4,11 @@
  *
  * Rather than recovering from faults inside copy loops, every user range
  * is checked up front and any lazily-populated or copy-on-write pages in
- * it are resolved.  This is sound because the kernel is not preemptible
- * and processes are single-threaded: nothing can change the address
- * space between the check and the access.
+ * it are resolved.  The kernel is not preemptible, so nothing can change
+ * the address space between the check and the access unless the system
+ * call sleeps.  If it does, another thread sharing the address space may
+ * unmap the range; the page fault handler copes with that (see
+ * arch/i386/trap.c).
  */
 #include <mm.h>
 #include <proc.h>
@@ -24,7 +26,8 @@ int uaccess_ok(const void *uptr, size_t len, bool write)
 	for (uintptr_t va = ALIGN_DOWN(start, PAGE_SIZE); va < end;
 	    va += PAGE_SIZE) {
 		pte_t *pte = as_walk(&current->as, va, false);
-		if (pte && (*pte & PTE_P) && (!write || (*pte & PTE_W)))
+		if (pte && (*pte & PTE_P) && (*pte & PTE_U) &&
+		    (!write || (*pte & PTE_W)))
 			continue;
 		if (as_fault(&current->as, va, write) != 0)
 			return -EFAULT;

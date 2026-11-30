@@ -8,10 +8,12 @@
 /*
  * Handlers are declared with their real parameter types in sys.h.  All
  * arguments travel in 32-bit registers and every handler uses the cdecl
- * convention, so calling them through a five-argument pointer is safe on
- * this architecture; the cast is confined to this table.
+ * convention, so calling them through a six-argument pointer is safe on
+ * this architecture; the cast is confined to this table.  The sixth
+ * argument travels in %ebp.
  */
-typedef long (*syscall_fn)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+typedef long (*syscall_fn)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+    uint32_t);
 #define S(name)	[SYS_##name] = (syscall_fn)(void *)sys_##name
 
 static const syscall_fn syscall_table[NR_SYSCALLS] = {
@@ -30,7 +32,8 @@ static const syscall_fn syscall_table[NR_SYSCALLS] = {
 	S(setregid), S(statvfs), S(fstatvfs), S(openat), S(fstatat),
 	S(faccessat), S(mkdirat), S(mknodat), S(unlinkat), S(renameat),
 	S(linkat), S(symlinkat), S(readlinkat), S(fchmodat), S(fchownat),
-	S(utimensat),
+	S(utimensat), S(mmap), S(munmap), S(mprotect), S(msync), S(madvise),
+	S(pread), S(pwrite),
 };
 
 void syscall_dispatch(struct trapframe *tf)
@@ -41,7 +44,7 @@ void syscall_dispatch(struct trapframe *tf)
 	current->syscall_nr = nr;
 	if (nr < NR_SYSCALLS && syscall_table[nr])
 		ret = syscall_table[nr](tf->ebx, tf->ecx, tf->edx, tf->esi,
-		    tf->edi);
+		    tf->edi, tf->ebp);
 	else
 		ret = -ENOSYS;
 	tf->eax = ret;

@@ -53,6 +53,9 @@ static inline long __syscall5(long n, long a, long b, long c, long d, long e)
 	return r;
 }
 
+/* arch.S */
+long __syscall6(long n, long a, long b, long c, long d, long e, long f);
+
 /* Turn a raw kernel result into the POSIX "-1 and errno" convention. */
 static inline long __syscall_ret(long r)
 {

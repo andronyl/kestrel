@@ -37,6 +37,8 @@ struct proc;
 #define PTE_U		0x004	/* user accessible */
 #define PTE_PS		0x080	/* 4 MiB page (PDE only) */
 #define PTE_COW		0x200	/* software: shared copy-on-write */
+#define PTE_SHARED	0x400	/* software: MAP_SHARED, never copied */
+#define PTE_NOREF	0x800	/* software: device memory, not a RAM frame */
 
 #define PDX(va)		(((uintptr_t)(va) >> PGDIR_SHIFT) & 0x3ff)
 #define PTX(va)		(((uintptr_t)(va) >> PAGE_SHIFT) & 0x3ff)
@@ -70,12 +72,42 @@ void kfree(void *p);
 void kheap_stats(size_t *total, size_t *used);
 
 /* vmm.c: address spaces */
+
+/* vm_area flags */
+#define VM_READ		0x01
+#define VM_WRITE	0x02
+#define VM_EXEC		0x04
+#define VM_SHARED	0x08	/* writes go to the object, visible to all */
+#define VM_IO		0x10	/* device memory at phys, not refcounted */
+#define VM_MAYWRITE	0x20	/* mprotect() may add VM_WRITE */
+#define VM_PROT		(VM_READ | VM_WRITE | VM_EXEC)
+
+struct inode;
+
+/*
+ * A mapped range: from mmap(), or a segment of the program image.  The
+ * heap and the stack are not areas; they are described by the fields of
+ * struct addrspace and grow without help from mmap().
+ */
+struct vm_area {
+	struct vm_area	*next;		/* sorted by address */
+	uintptr_t	start, end;	/* page aligned */
+	unsigned	flags;
+	struct inode	*ino;		/* NULL for anonymous private memory */
+	uint32_t	pgoff;		/* page of ino mapped at start */
+	uintptr_t	phys;		/* VM_IO: physical address at start */
+};
+
 struct addrspace {
 	pde_t		*pgdir;
+	struct vm_area	*areas;
 	uintptr_t	heap_start;
 	uintptr_t	brk;
 	size_t		stack_size;	/* RLIMIT_STACK, at most USTACK_MAX */
 };
+
+/* mmap() places areas below this, working down. */
+#define MMAP_TOP	(USTACK_TOP - USTACK_MAX - PAGE_SIZE)
 
 extern pde_t *kernel_pgdir;
 
@@ -89,6 +121,13 @@ int as_map_zero(struct addrspace *as, uintptr_t va, size_t len, uint32_t flags);
 pte_t *as_walk(struct addrspace *as, uintptr_t va, bool create);
 int as_fault(struct addrspace *as, uintptr_t va, bool write);
 int as_set_brk(struct addrspace *as, uintptr_t newbrk);
+struct vm_area *as_find_area(struct addrspace *as, uintptr_t va);
+int as_map_area(struct addrspace *as, uintptr_t *addr, size_t len,
+    unsigned flags, bool fixed, struct inode *ino, uint32_t pgoff,
+    uintptr_t phys);
+int as_unmap(struct addrspace *as, uintptr_t start, size_t len);
+int as_protect(struct addrspace *as, uintptr_t start, size_t len,
+    unsigned prot);
 
 /* uaccess.c */
 int uaccess_ok(const void *uptr, size_t len, bool write);

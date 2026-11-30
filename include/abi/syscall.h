@@ -95,7 +95,14 @@
 #define SYS_fchmodat		83
 #define SYS_fchownat		84
 #define SYS_utimensat		85
+#define SYS_mmap		86	/* the offset argument is in pages */
+#define SYS_munmap		87
+#define SYS_mprotect		88
+#define SYS_msync		89
+#define SYS_madvise		90
+#define SYS_pread		91
+#define SYS_pwrite		92
 
-#define NR_SYSCALLS		86
+#define NR_SYSCALLS		93
 
 #endif

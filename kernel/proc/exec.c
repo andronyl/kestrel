@@ -52,6 +52,28 @@ static int load_segment(struct addrspace *as, struct inode *ino,
 	if (ph->p_memsz == 0)
 		return 0;
 
+	/*
+	 * Record the segment as an area so that mprotect() works on it.
+	 * Two segments can share a page at their boundary; that page keeps
+	 * the first area, widened to allow both.
+	 */
+	unsigned vmflags = VM_READ | VM_MAYWRITE |
+	    ((ph->p_flags & PF_W) ? VM_WRITE : 0) |
+	    ((ph->p_flags & PF_X) ? VM_EXEC : 0);
+	uintptr_t start = ALIGN_DOWN(va, PAGE_SIZE);
+	uintptr_t end = ALIGN_UP(va + ph->p_memsz, PAGE_SIZE);
+	struct vm_area *prev = as_find_area(as, start);
+	if (prev) {
+		prev->flags |= vmflags;
+		start += PAGE_SIZE;
+	}
+	if (start < end) {
+		err = as_map_area(as, &start, end - start, vmflags, true,
+		    NULL, 0, 0);
+		if (err)
+			return err;
+	}
+
 	err = as_map_zero(as, va, ph->p_memsz, flags);
 	if (err)
 		return err;

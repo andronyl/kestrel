@@ -47,7 +47,7 @@ static bool writable(const struct file *f)
 	return acc == O_WRONLY || acc == O_RDWR;
 }
 
-ssize_t file_read(struct file *f, void *buf, size_t n)
+static ssize_t do_read(struct file *f, void *buf, size_t n, off_t *off)
 {
 	if (!readable(f))
 		return -EBADF;
@@ -56,41 +56,78 @@ ssize_t file_read(struct file *f, void *buf, size_t n)
 	if (!f->fops || !f->fops->read)
 		return -EINVAL;
 
-	off_t off = f->offset;
-	ssize_t ret = f->fops->read(f, buf, n, &off);
-	if (ret >= 0) {
-		f->offset = off;
-		if (ret > 0 && S_ISREG(f->inode->mode))
-			inode_touch(f->inode, true, false, false);
-	}
+	ssize_t ret = f->fops->read(f, buf, n, off);
+	if (ret > 0 && S_ISREG(f->inode->mode))
+		inode_touch(f->inode, true, false, false);
 	return ret;
 }
 
-ssize_t file_write(struct file *f, const void *buf, size_t n)
+ssize_t file_read(struct file *f, void *buf, size_t n)
+{
+	off_t off = f->offset;
+	ssize_t ret = do_read(f, buf, n, &off);
+
+	if (ret >= 0)
+		f->offset = off;
+	return ret;
+}
+
+static bool seekable(struct file *f)
+{
+	return !S_ISFIFO(f->inode->mode) && !S_ISSOCK(f->inode->mode);
+}
+
+/* pread(): read at off without moving the file offset. */
+ssize_t file_pread(struct file *f, void *buf, size_t n, off_t off)
+{
+	if (!seekable(f))
+		return -ESPIPE;
+	if (off < 0)
+		return -EINVAL;
+	return do_read(f, buf, n, &off);
+}
+
+static ssize_t do_write(struct file *f, const void *buf, size_t n,
+    off_t *off)
 {
 	if (!writable(f))
 		return -EBADF;
 	if (!f->fops || !f->fops->write)
 		return -EINVAL;
 
-	if ((f->flags & O_APPEND) && S_ISREG(f->inode->mode))
-		f->offset = f->inode->size;
-	off_t off = f->offset;
-
 	/* RLIMIT_FSIZE; the kernel's own writes (at boot) have no limit. */
 	if (current && S_ISREG(f->inode->mode)) {
 		uint64_t limit = rlimit_cur(current, RLIMIT_FSIZE);
-		if ((uint64_t)off >= limit && n > 0) {
+		if ((uint64_t)*off >= limit && n > 0) {
 			signal_send(current, SIGXFSZ);
 			return -EFBIG;
 		}
-		if ((uint64_t)off + n > limit)
-			n = limit - off;
+		if ((uint64_t)*off + n > limit)
+			n = limit - *off;
 	}
-	ssize_t ret = f->fops->write(f, buf, n, &off);
+	return f->fops->write(f, buf, n, off);
+}
+
+ssize_t file_write(struct file *f, const void *buf, size_t n)
+{
+	if ((f->flags & O_APPEND) && S_ISREG(f->inode->mode))
+		f->offset = f->inode->size;
+	off_t off = f->offset;
+	ssize_t ret = do_write(f, buf, n, &off);
+
 	if (ret >= 0)
 		f->offset = off;
 	return ret;
+}
+
+/* pwrite(): write at off, even with O_APPEND, leaving the offset alone. */
+ssize_t file_pwrite(struct file *f, const void *buf, size_t n, off_t off)
+{
+	if (!seekable(f))
+		return -ESPIPE;
+	if (off < 0)
+		return -EINVAL;
+	return do_write(f, buf, n, &off);
 }
 
 /* Read from an inode with a kernel buffer, e.g. for exec(). */

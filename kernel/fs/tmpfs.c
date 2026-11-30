@@ -3,8 +3,10 @@
  * tmpfs: a file system that lives entirely in kernel memory.  It serves
  * as the root file system, populated at boot from the initrd.
  *
- * Regular file data is one heap buffer grown geometrically.  Directories
- * are singly-linked lists of entries kept in creation order.
+ * Regular file data lives in page frames, found through a table indexed by
+ * page number, so that mmap() can map a file's own pages.  A zero entry is
+ * a hole, which reads as zeros.  Directories are singly-linked lists of
+ * entries kept in creation order.
  */
 #include <proc.h>
 #include <vfs.h>
@@ -19,8 +21,8 @@ struct tmpfs_dirent {
 struct tmpfs_node {
 	union {
 		struct {
-			char	*data;
-			size_t	cap;
+			uintptr_t *pages;	/* physical address of each page */
+			size_t	npages;		/* length of the table */
 		} file;
 		struct {
 			struct tmpfs_dirent *entries;
@@ -36,10 +38,16 @@ static const struct file_ops tmpfs_dir_fops;
 static const struct file_ops tmpfs_file_fops;
 
 static size_t inode_count;
+static size_t page_count;	/* frames holding file data */
 
 size_t tmpfs_inode_count(void)
 {
 	return inode_count;
+}
+
+size_t tmpfs_page_count(void)
+{
+	return page_count;
 }
 
 static inline struct tmpfs_node *node(struct inode *ino)
@@ -348,35 +356,105 @@ static ssize_t tmpfs_readlink(struct inode *ino, char *buf, size_t len)
 	return n;
 }
 
+static size_t pages_for(off_t size)
+{
+	return ALIGN_UP((uint64_t)size, PAGE_SIZE) / PAGE_SIZE;
+}
+
+/* Make the page table hold at least n entries. */
+static int grow_table(struct tmpfs_node *n, size_t want)
+{
+	if (want <= n->file.npages)
+		return 0;
+	size_t cap = MAX(want, n->file.npages * 2);
+	uintptr_t *t = krealloc(n->file.pages, cap * sizeof(*t));
+	if (!t)
+		return -ENOSPC;
+	memset(t + n->file.npages, 0, (cap - n->file.npages) * sizeof(*t));
+	n->file.pages = t;
+	n->file.npages = cap;
+	return 0;
+}
+
+/* The frame holding page idx, allocating a zeroed one for a hole. */
+static int page_for_write(struct tmpfs_node *n, size_t idx, uintptr_t *pa)
+{
+	int err = grow_table(n, idx + 1);
+
+	if (err)
+		return err;
+	if (!n->file.pages[idx]) {
+		uintptr_t p = pmm_alloc();
+		if (!p)
+			return -ENOSPC;
+		memset(P2V(p), 0, PAGE_SIZE);
+		n->file.pages[idx] = p;
+		page_count++;
+	}
+	*pa = n->file.pages[idx];
+	return 0;
+}
+
+static uintptr_t page_at(struct tmpfs_node *n, size_t idx)
+{
+	return idx < n->file.npages ? n->file.pages[idx] : 0;
+}
+
 static int tmpfs_truncate(struct inode *ino, off_t len)
 {
 	struct tmpfs_node *n = node(ino);
 
 	if (!S_ISREG(ino->mode))
 		return -EINVAL;
-	if (len < 0)
+	if (len < 0 || len > 0x7fffffff)
 		return -EINVAL;
-	if ((size_t)len > n->file.cap) {
-		char *p = krealloc(n->file.data, len);
-		if (!p)
-			return -ENOSPC;
-		n->file.data = p;
-		n->file.cap = len;
+	if (len < ino->size) {
+		/*
+		 * Drop whole pages past the end, and zero the tail of the
+		 * last one so that growing the file again exposes zeros.
+		 * A page that is still mapped somewhere lives on, detached
+		 * from the file.
+		 */
+		for (size_t i = pages_for(len); i < n->file.npages; i++) {
+			if (n->file.pages[i]) {
+				pmm_free(n->file.pages[i]);
+				page_count--;
+			}
+			n->file.pages[i] = 0;
+		}
+		uintptr_t last = len % PAGE_SIZE ? page_at(n, len / PAGE_SIZE) : 0;
+		if (last)
+			memset((char *)P2V(last) + len % PAGE_SIZE, 0,
+			    PAGE_SIZE - len % PAGE_SIZE);
 	}
-	if (len > ino->size)
-		memset(n->file.data + ino->size, 0, len - ino->size);
 	ino->size = len;
 	return 0;
+}
+
+static int tmpfs_getpage(struct inode *ino, uint32_t idx, uintptr_t *pa)
+{
+	if (!S_ISREG(ino->mode))
+		return -ENODEV;
+	if (idx >= pages_for(ino->size))
+		return -ENXIO;
+	return page_for_write(node(ino), idx, pa);
 }
 
 static void tmpfs_evict(struct inode *ino)
 {
 	struct tmpfs_node *n = node(ino);
 
-	if (S_ISREG(ino->mode))
-		kfree(n->file.data);
-	else if (S_ISLNK(ino->mode))
+	if (S_ISREG(ino->mode)) {
+		for (size_t i = 0; i < n->file.npages; i++) {
+			if (n->file.pages[i]) {
+				pmm_free(n->file.pages[i]);
+				page_count--;
+			}
+		}
+		kfree(n->file.pages);
+	} else if (S_ISLNK(ino->mode)) {
 		kfree(n->symlink);
+	}
 	kfree(n);
 	inode_count--;
 }
@@ -384,13 +462,25 @@ static void tmpfs_evict(struct inode *ino)
 static ssize_t tmpfs_read(struct file *f, void *buf, size_t len, off_t *off)
 {
 	struct inode *ino = f->inode;
+	struct tmpfs_node *n = node(ino);
+	size_t done = 0;
 
 	if (*off >= ino->size)
 		return 0;
-	size_t n = MIN(len, (size_t)(ino->size - *off));
-	memcpy(buf, node(ino)->file.data + *off, n);
-	*off += n;
-	return n;
+	len = MIN(len, (size_t)(ino->size - *off));
+	while (done < len) {
+		off_t pos = *off + done;
+		size_t in = pos % PAGE_SIZE;
+		size_t chunk = MIN(len - done, PAGE_SIZE - in);
+		uintptr_t pa = page_at(n, pos / PAGE_SIZE);
+		if (pa)
+			memcpy((char *)buf + done, (char *)P2V(pa) + in, chunk);
+		else
+			memset((char *)buf + done, 0, chunk);
+		done += chunk;
+	}
+	*off += done;
+	return done;
 }
 
 static ssize_t tmpfs_write(struct file *f, const void *buf, size_t len,
@@ -399,29 +489,43 @@ static ssize_t tmpfs_write(struct file *f, const void *buf, size_t len,
 	struct inode *ino = f->inode;
 	struct tmpfs_node *n = node(ino);
 	off_t end = *off + len;
+	size_t done = 0;
 
 	if (len == 0)
 		return 0;
 	if (end < *off || end > 0x7fffffff)
 		return -EFBIG;
-	if ((size_t)end > n->file.cap) {
-		size_t cap = MAX((size_t)end, n->file.cap * 2);
-		char *p = krealloc(n->file.data, cap);
-		if (!p && cap != (size_t)end)
-			p = krealloc(n->file.data, cap = end);
-		if (!p)
-			return -ENOSPC;
-		n->file.data = p;
-		n->file.cap = cap;
+	while (done < len) {
+		off_t pos = *off + done;
+		size_t in = pos % PAGE_SIZE;
+		size_t chunk = MIN(len - done, PAGE_SIZE - in);
+		uintptr_t pa;
+		int err = page_for_write(n, pos / PAGE_SIZE, &pa);
+		if (err) {
+			if (!done)
+				return err;
+			break;
+		}
+		memcpy((char *)P2V(pa) + in, (const char *)buf + done, chunk);
+		done += chunk;
 	}
+	*off += done;
 	if (*off > ino->size)
-		memset(n->file.data + ino->size, 0, *off - ino->size);
-	memcpy(n->file.data + *off, buf, len);
-	*off = end;
-	if (end > ino->size)
-		ino->size = end;
+		ino->size = *off;
 	inode_touch(ino, false, true, true);
-	return len;
+	return done;
+}
+
+/* An unnamed file for MAP_SHARED | MAP_ANONYMOUS memory. */
+struct inode *tmpfs_anon_file(off_t size)
+{
+	struct inode *ino = tmpfs_new_inode(S_IFREG | 0600, 0);
+
+	if (!ino)
+		return NULL;
+	ino->nlink = 0;		/* freed when the last mapping goes */
+	ino->size = size;
+	return ino;
 }
 
 static size_t emit(char *buf, size_t space, ino_t ino, uint32_t off,
@@ -512,6 +616,7 @@ static const struct inode_ops tmpfs_dir_iops = {
 static const struct inode_ops tmpfs_file_iops = {
 	.readlink = tmpfs_readlink,
 	.truncate = tmpfs_truncate,
+	.getpage = tmpfs_getpage,
 	.evict = tmpfs_evict,
 };
 

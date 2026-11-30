@@ -140,6 +140,19 @@ static void page_fault(struct trapframe *tf)
 		    SEGV_MAPERR, va);
 		return;
 	}
+	if (va < USER_TOP && current) {
+		/*
+		 * The kernel touched a user address that was valid when the
+		 * system call checked it, and has since been unmapped by
+		 * another thread.  There is no way to unwind the system call,
+		 * so give it a scratch page to finish with and make the
+		 * process take SIGSEGV when it returns.
+		 */
+		if (as_map_zero(&current->as, va, 1, PTE_U | PTE_W) == 0) {
+			signal_force(current, SIGSEGV, SEGV_MAPERR, va);
+			return;
+		}
+	}
 	printk("kernel page fault at %08x (%s)\n", va,
 	    write ? "write" : "read");
 	dump_frame(tf);

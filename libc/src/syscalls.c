@@ -26,6 +26,18 @@ ssize_t write(int fd, const void *buf, size_t n)
 {
 	return __SC3(write, fd, buf, n);
 }
+
+ssize_t pread(int fd, void *buf, size_t n, off_t off)
+{
+	return __syscall_ret(__syscall5(SYS_pread, fd, (long)buf, (long)n,
+	    (long)(uint32_t)off, (long)((uint64_t)off >> 32)));
+}
+
+ssize_t pwrite(int fd, const void *buf, size_t n, off_t off)
+{
+	return __syscall_ret(__syscall5(SYS_pwrite, fd, (long)buf, (long)n,
+	    (long)(uint32_t)off, (long)((uint64_t)off >> 32)));
+}
 int close(int fd) { return __SC1(close, fd); }
 int dup(int fd) { return __SC1(dup, fd); }
 int dup2(int oldfd, int newfd) { return __SC2(dup2, oldfd, newfd); }
