@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+#ifndef _TTY_H
+#define _TTY_H
+
+#include <kernel.h>
+
+#include <abi/termios.h>
+
+#define TTY_BUF_SIZE	1024
+#define TTY_LINE_MAX	512
+
+struct file;
+
+/*
+ * A terminal: a termios line discipline sitting between a character
+ * device driver (below) and processes (above).
+ */
+struct tty {
+	const char		*name;
+	struct __k_termios	termios;
+	struct __k_winsize	winsize;
+	pid_t			pgrp;		/* foreground process group */
+	pid_t			sid;		/* controlling session, or 0 */
+
+	/* Bytes ready to be read.  Each slot carries a "line end" flag. */
+	uint16_t		rbuf[TTY_BUF_SIZE];
+	unsigned		rhead, rtail;
+	unsigned		lines;		/* delimiters in rbuf */
+
+	/* The line being edited in canonical mode. */
+	char			line[TTY_LINE_MAX];
+	unsigned		line_len;
+	unsigned		column;		/* for erasing tabs */
+
+	/* Driver output.  Must be callable from interrupt context. */
+	void			(*putc)(struct tty *tty, char c);
+};
+
+void tty_init(struct tty *tty, const char *name,
+    void (*putc)(struct tty *, char));
+void tty_input(struct tty *tty, char c);
+void tty_hangup(struct tty *tty);
+int tty_open(struct tty *tty, struct file *f);
+ssize_t tty_read(struct file *f, void *buf, size_t n, off_t *off);
+ssize_t tty_write(struct file *f, const void *buf, size_t n, off_t *off);
+int tty_ioctl(struct file *f, unsigned long req, void *arg);
+
+/* dev/console.c */
+extern struct tty console_tty;
+void console_init(void);
+void console_input(char c);
+void console_write_raw(const char *s, size_t n);
+
+/* dev/vga.c */
+void vga_init(void);
+void vga_putc(char c);
+
+/* dev/serial.c */
+void serial_init(void);
+void serial_putc(char c);
+void serial_enable_irq(void);
+
+/* dev/kbd.c */
+void kbd_init(void);
+
+#endif

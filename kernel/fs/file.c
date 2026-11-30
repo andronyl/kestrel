@@ -1,0 +1,141 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Open file descriptions and per-process descriptor tables. */
+#include <proc.h>
+#include <vfs.h>
+
+struct file *file_alloc(struct inode *ino, int flags)
+{
+	struct file *f = kzalloc(sizeof(*f));
+
+	if (!f)
+		return NULL;
+	f->refcount = 1;
+	f->flags = flags;
+	f->inode = iget(ino);
+	f->fops = ino->fops;
+	return f;
+}
+
+struct file *file_get(struct file *f)
+{
+	f->refcount++;
+	return f;
+}
+
+void file_put(struct file *f)
+{
+	if (!f)
+		return;
+	assert(f->refcount > 0);
+	if (--f->refcount)
+		return;
+	if (f->fops && f->fops->release)
+		f->fops->release(f);
+	iput(f->inode);
+	kfree(f);
+}
+
+static bool readable(const struct file *f)
+{
+	int acc = f->flags & O_ACCMODE;
+	return acc == O_RDONLY || acc == O_RDWR;
+}
+
+static bool writable(const struct file *f)
+{
+	int acc = f->flags & O_ACCMODE;
+	return acc == O_WRONLY || acc == O_RDWR;
+}
+
+ssize_t file_read(struct file *f, void *buf, size_t n)
+{
+	if (!readable(f))
+		return -EBADF;
+	if (S_ISDIR(f->inode->mode))
+		return -EISDIR;
+	if (!f->fops || !f->fops->read)
+		return -EINVAL;
+
+	off_t off = f->offset;
+	ssize_t ret = f->fops->read(f, buf, n, &off);
+	if (ret >= 0) {
+		f->offset = off;
+		if (ret > 0 && S_ISREG(f->inode->mode))
+			inode_touch(f->inode, true, false, false);
+	}
+	return ret;
+}
+
+ssize_t file_write(struct file *f, const void *buf, size_t n)
+{
+	if (!writable(f))
+		return -EBADF;
+	if (!f->fops || !f->fops->write)
+		return -EINVAL;
+
+	if ((f->flags & O_APPEND) && S_ISREG(f->inode->mode))
+		f->offset = f->inode->size;
+	off_t off = f->offset;
+	ssize_t ret = f->fops->write(f, buf, n, &off);
+	if (ret >= 0)
+		f->offset = off;
+	return ret;
+}
+
+/* Read from an inode with a kernel buffer, e.g. for exec(). */
+ssize_t kernel_read(struct inode *ino, void *buf, size_t n, off_t off)
+{
+	struct file f = {
+		.refcount = 1, .flags = O_RDONLY, .inode = ino,
+		.fops = ino->fops,
+	};
+
+	if (!f.fops || !f.fops->read)
+		return -EINVAL;
+	return f.fops->read(&f, buf, n, &off);
+}
+
+int fd_alloc(struct proc *p, struct file *f, int min, int fdflags)
+{
+	for (int fd = min; fd < OPEN_MAX; fd++) {
+		if (!p->files[fd]) {
+			p->files[fd] = f;
+			p->fd_flags[fd] = fdflags;
+			return fd;
+		}
+	}
+	return -EMFILE;
+}
+
+struct file *fd_get(int fd)
+{
+	if (fd < 0 || fd >= OPEN_MAX)
+		return NULL;
+	return current->files[fd];
+}
+
+int fd_close(struct proc *p, int fd)
+{
+	struct file *f;
+
+	if (fd < 0 || fd >= OPEN_MAX || !(f = p->files[fd]))
+		return -EBADF;
+	p->files[fd] = NULL;
+	p->fd_flags[fd] = 0;
+	file_put(f);
+	return 0;
+}
+
+void fd_close_all(struct proc *p)
+{
+	for (int fd = 0; fd < OPEN_MAX; fd++)
+		if (p->files[fd])
+			fd_close(p, fd);
+}
+
+void fd_close_on_exec(struct proc *p)
+{
+	for (int fd = 0; fd < OPEN_MAX; fd++)
+		if (p->files[fd] && (p->fd_flags[fd] & FD_CLOEXEC))
+			fd_close(p, fd);
+}

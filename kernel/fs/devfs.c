@@ -1,0 +1,219 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * devfs: a flat, read-only directory of character devices, mounted on
+ * /dev.  Device nodes created with mknod() elsewhere resolve their file
+ * operations through chrdev_fops() as well.
+ */
+#include <proc.h>
+#include <tty.h>
+#include <vfs.h>
+
+struct chrdev {
+	const char		*name;
+	dev_t			rdev;
+	mode_t			mode;
+	const struct file_ops	*fops;
+	struct inode		*inode;
+};
+
+/* Memory devices */
+
+static ssize_t null_read(struct file *f, void *buf, size_t n, off_t *off)
+{
+	(void)f, (void)buf, (void)n, (void)off;
+	return 0;
+}
+
+static ssize_t null_write(struct file *f, const void *buf, size_t n,
+    off_t *off)
+{
+	(void)f, (void)buf, (void)off;
+	return n;
+}
+
+static ssize_t zero_read(struct file *f, void *buf, size_t n, off_t *off)
+{
+	(void)f, (void)off;
+	memset(buf, 0, n);
+	return n;
+}
+
+static ssize_t full_write(struct file *f, const void *buf, size_t n,
+    off_t *off)
+{
+	(void)f, (void)buf, (void)n, (void)off;
+	return -ENOSPC;
+}
+
+/*
+ * Not cryptographically secure: xorshift64* stirred with the cycle
+ * counter on every read.
+ */
+static uint64_t rng_state = 0x9e3779b97f4a7c15ull;
+
+static ssize_t random_read(struct file *f, void *buf, size_t n, off_t *off)
+{
+	uint32_t lo, hi;
+	(void)f, (void)off;
+
+	__asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+	rng_state ^= ((uint64_t)hi << 32 | lo) + ticks;
+	for (size_t i = 0; i < n; i++) {
+		rng_state ^= rng_state >> 12;
+		rng_state ^= rng_state << 25;
+		rng_state ^= rng_state >> 27;
+		((uint8_t *)buf)[i] = (rng_state * 0x2545f4914f6cdd1dull) >> 56;
+	}
+	return n;
+}
+
+static const struct file_ops null_fops = {
+	.read = null_read, .write = null_write,
+};
+static const struct file_ops zero_fops = {
+	.read = zero_read, .write = null_write,
+};
+static const struct file_ops full_fops = {
+	.read = zero_read, .write = full_write,
+};
+static const struct file_ops random_fops = {
+	.read = random_read, .write = null_write,
+};
+
+/* Terminals */
+
+static int console_open(struct inode *ino, struct file *f)
+{
+	(void)ino;
+	return tty_open(&console_tty, f);
+}
+
+/* /dev/tty is whatever the opener's controlling terminal is. */
+static int devtty_open(struct inode *ino, struct file *f)
+{
+	(void)ino;
+	if (!current || !current->ctty)
+		return -ENXIO;
+	f->flags |= O_NOCTTY;
+	return tty_open(current->ctty, f);
+}
+
+static const struct file_ops console_fops = {
+	.open = console_open, .read = tty_read, .write = tty_write,
+	.ioctl = tty_ioctl,
+};
+static const struct file_ops devtty_fops = {
+	.open = devtty_open, .read = tty_read, .write = tty_write,
+	.ioctl = tty_ioctl,
+};
+
+static struct chrdev devices[] = {
+	{ "null",    MKDEV(1, 3), 0666, &null_fops,    NULL },
+	{ "zero",    MKDEV(1, 5), 0666, &zero_fops,    NULL },
+	{ "full",    MKDEV(1, 7), 0666, &full_fops,    NULL },
+	{ "random",  MKDEV(1, 8), 0444, &random_fops,  NULL },
+	{ "urandom", MKDEV(1, 9), 0444, &random_fops,  NULL },
+	{ "tty",     MKDEV(5, 0), 0666, &devtty_fops,  NULL },
+	{ "console", MKDEV(5, 1), 0620, &console_fops, NULL },
+};
+
+static struct inode *devfs_root;
+
+const struct file_ops *chrdev_fops(dev_t rdev)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(devices); i++)
+		if (devices[i].rdev == rdev)
+			return devices[i].fops;
+	return NULL;
+}
+
+static int devfs_lookup(struct inode *dir, const char *name, size_t len,
+    struct inode **out)
+{
+	if (len == 2 && name[0] == '.' && name[1] == '.') {
+		/* Only reached for an unmounted devfs. */
+		*out = iget(dir);
+		return 0;
+	}
+	for (size_t i = 0; i < ARRAY_SIZE(devices); i++) {
+		if (strlen(devices[i].name) == len &&
+		    memcmp(devices[i].name, name, len) == 0) {
+			*out = iget(devices[i].inode);
+			return 0;
+		}
+	}
+	return -ENOENT;
+}
+
+static ssize_t devfs_readdir(struct file *f, void *buf, size_t len)
+{
+	size_t used = 0;
+	off_t pos = f->offset;
+
+	for (;; pos++) {
+		const char *name;
+		ino_t ino;
+		unsigned char type = DT_CHR;
+
+		if (pos == 0) {
+			name = ".";
+			ino = devfs_root->ino;
+			type = DT_DIR;
+		} else if (pos == 1) {
+			name = "..";
+			ino = devfs_root->covered ? devfs_root->covered->ino :
+			    devfs_root->ino;
+			type = DT_DIR;
+		} else if ((size_t)(pos - 2) < ARRAY_SIZE(devices)) {
+			name = devices[pos - 2].name;
+			ino = devices[pos - 2].inode->ino;
+		} else {
+			break;
+		}
+
+		size_t namelen = strlen(name);
+		size_t reclen = ALIGN_UP(sizeof(struct __k_dirent) + namelen + 1,
+		    4);
+		if (used + reclen > len)
+			break;
+		struct __k_dirent *d = (void *)((char *)buf + used);
+		d->d_ino = ino;
+		d->d_off = pos + 1;
+		d->d_reclen = reclen;
+		d->d_type = type;
+		memcpy(d->d_name, name, namelen + 1);
+		used += reclen;
+	}
+	f->offset = pos;
+	return used;
+}
+
+static const struct inode_ops devfs_dir_iops = {
+	.lookup = devfs_lookup,
+};
+
+static const struct file_ops devfs_dir_fops = {
+	.readdir = devfs_readdir,
+};
+
+struct inode *devfs_create_root(void)
+{
+	devfs_root = inode_alloc(DEV_DEVFS, S_IFDIR | 0755);
+	if (!devfs_root)
+		panic("devfs: out of memory");
+	devfs_root->nlink = 2;
+	devfs_root->iops = &devfs_dir_iops;
+	devfs_root->fops = &devfs_dir_fops;
+
+	for (size_t i = 0; i < ARRAY_SIZE(devices); i++) {
+		struct inode *ino = inode_alloc(DEV_DEVFS,
+		    S_IFCHR | devices[i].mode);
+		if (!ino)
+			panic("devfs: out of memory");
+		ino->nlink = 1;
+		ino->rdev = devices[i].rdev;
+		ino->fops = devices[i].fops;
+		devices[i].inode = ino;
+	}
+	return devfs_root;
+}

@@ -1,0 +1,152 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+#ifndef _VFS_H
+#define _VFS_H
+
+#include <kernel.h>
+
+#include <abi/dirent.h>
+#include <abi/fcntl.h>
+#include <abi/stat.h>
+#include <abi/time.h>
+
+#define PATH_MAX	4096
+#define NAME_MAX	255
+#define SYMLOOP_MAX	8
+
+struct file;
+struct inode;
+struct pipe;
+struct proc;
+
+struct inode_ops {
+	/* Directory operations.  Names are not NUL-terminated. */
+	int (*lookup)(struct inode *dir, const char *name, size_t len,
+	    struct inode **out);
+	int (*create)(struct inode *dir, const char *name, size_t len,
+	    mode_t mode, dev_t rdev, struct inode **out);
+	int (*link)(struct inode *dir, const char *name, size_t len,
+	    struct inode *target);
+	int (*unlink)(struct inode *dir, const char *name, size_t len);
+	int (*rmdir)(struct inode *dir, const char *name, size_t len);
+	int (*rename)(struct inode *odir, const char *oname, size_t olen,
+	    struct inode *ndir, const char *nname, size_t nlen);
+	int (*symlink)(struct inode *dir, const char *name, size_t len,
+	    const char *target);
+	ssize_t (*readlink)(struct inode *ino, char *buf, size_t len);
+
+	/* Regular file operations */
+	int (*truncate)(struct inode *ino, off_t len);
+
+	/* Called when the last reference to an unlinked inode is dropped. */
+	void (*evict)(struct inode *ino);
+};
+
+struct file_ops {
+	int (*open)(struct inode *ino, struct file *f);
+	void (*release)(struct file *f);
+	ssize_t (*read)(struct file *f, void *buf, size_t n, off_t *off);
+	ssize_t (*write)(struct file *f, const void *buf, size_t n, off_t *off);
+	/* Fills buf with struct __k_dirent records; returns bytes used. */
+	ssize_t (*readdir)(struct file *f, void *buf, size_t n);
+	int (*ioctl)(struct file *f, unsigned long req, void *arg);
+};
+
+struct inode {
+	ino_t		ino;
+	dev_t		dev;
+	mode_t		mode;
+	nlink_t		nlink;
+	uid_t		uid;
+	gid_t		gid;
+	dev_t		rdev;
+	off_t		size;
+	struct __k_timespec atime, mtime, ctime;
+
+	unsigned	refcount;
+	const struct inode_ops *iops;
+	const struct file_ops *fops;
+	void		*priv;
+
+	struct pipe	*pipe;		/* FIFO state while open */
+
+	/* Mount points */
+	struct inode	*mounted;	/* root of the fs mounted on us */
+	struct inode	*covered;	/* if we are a root: what we cover */
+};
+
+struct file {
+	unsigned	refcount;
+	int		flags;		/* O_* status and access mode flags */
+	off_t		offset;
+	struct inode	*inode;
+	const struct file_ops *fops;
+	void		*priv;
+};
+
+/* Superblock-ish identities reported in st_dev. */
+#define DEV_TMPFS	1
+#define DEV_DEVFS	2
+#define DEV_PIPEFS	3
+
+#define MKDEV(maj, min)	(((maj) << 8) | (min))
+#define MAJOR(d)	(((d) >> 8) & 0xff)
+#define MINOR(d)	((d) & 0xff)
+
+/* vfs.c */
+extern struct inode *vfs_root;
+
+void vfs_init(void);
+struct inode *inode_alloc(dev_t dev, mode_t mode);
+struct inode *iget(struct inode *ino);
+void iput(struct inode *ino);
+void inode_touch(struct inode *ino, bool atime, bool mtime, bool ctime);
+int inode_permission(struct inode *ino, int mask);
+void inode_unlinked(struct inode *ino);
+void vfs_mount(struct inode *mountpoint, struct inode *root);
+void vfs_now(struct __k_timespec *ts);
+
+/* Lookup flags */
+#define LOOKUP_FOLLOW	0x1	/* follow a trailing symlink */
+#define LOOKUP_DIR	0x2	/* result must be a directory */
+
+int vfs_lookup(const char *path, int flags, struct inode **out);
+int vfs_lookup_parent(const char *path, struct inode **dir,
+    const char **name, size_t *len);
+int vfs_open(const char *path, int flags, mode_t mode, struct file **out);
+int vfs_mknod(const char *path, mode_t mode, dev_t rdev);
+int vfs_unlink(const char *path);
+int vfs_rmdir(const char *path);
+int vfs_link(const char *oldpath, const char *newpath);
+int vfs_rename(const char *oldpath, const char *newpath);
+int vfs_symlink(const char *target, const char *path);
+int vfs_getcwd(struct inode *dir, char *buf, size_t size);
+void vfs_stat(struct inode *ino, struct __k_stat *st);
+
+/* file.c */
+struct file *file_alloc(struct inode *ino, int flags);
+struct file *file_get(struct file *f);
+void file_put(struct file *f);
+ssize_t file_read(struct file *f, void *buf, size_t n);
+ssize_t file_write(struct file *f, const void *buf, size_t n);
+ssize_t kernel_read(struct inode *ino, void *buf, size_t n, off_t off);
+int fd_alloc(struct proc *p, struct file *f, int min, int fdflags);
+struct file *fd_get(int fd);
+int fd_close(struct proc *p, int fd);
+void fd_close_all(struct proc *p);
+void fd_close_on_exec(struct proc *p);
+
+/* tmpfs.c */
+struct inode *tmpfs_create_root(void);
+
+/* devfs.c */
+struct inode *devfs_create_root(void);
+const struct file_ops *chrdev_fops(dev_t rdev);
+
+/* initrd.c */
+void initrd_unpack(struct inode *root, const void *data, size_t size);
+
+/* pipe.c */
+int pipe_create(struct file **rd, struct file **wr);
+const struct file_ops *pipe_fifo_fops(void);
+
+#endif

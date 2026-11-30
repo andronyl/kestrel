@@ -1,0 +1,88 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* System call handlers.  Each returns a result or a negated errno. */
+#ifndef _SYS_H
+#define _SYS_H
+
+#include <kernel.h>
+
+#include <abi/signal.h>
+#include <abi/stat.h>
+#include <abi/time.h>
+#include <abi/utsname.h>
+
+/* sys_proc.c */
+long sys_exit(int status);
+long sys_fork(void);
+long sys_execve(const char *path, char *const *argv, char *const *envp);
+long sys_waitpid(pid_t pid, int *status, int options);
+long sys_getpid(void);
+long sys_getppid(void);
+long sys_brk(uintptr_t addr);
+long sys_getuid(void);
+long sys_geteuid(void);
+long sys_getgid(void);
+long sys_getegid(void);
+long sys_setuid(uid_t uid);
+long sys_setgid(gid_t gid);
+long sys_setpgid(pid_t pid, pid_t pgid);
+long sys_getpgid(pid_t pid);
+long sys_setsid(void);
+long sys_getsid(pid_t pid);
+long sys_sched_yield(void);
+long sys_times(struct __k_tms *buf);
+long sys_uname(struct __k_utsname *buf);
+
+/* sys_signal.c and proc/signal.c */
+long sys_kill(pid_t pid, int sig);
+long sys_sigaction(int sig, const struct __k_sigaction *act,
+    struct __k_sigaction *oact);
+long sys_sigprocmask(int how, const sigset_t *set, sigset_t *oset);
+long sys_sigpending(sigset_t *set);
+long sys_sigsuspend(const sigset_t *mask);
+long sys_sigreturn(void);
+long sys_pause(void);
+long sys_alarm(unsigned seconds);
+
+/* sys_time.c */
+long sys_nanosleep(const struct __k_timespec *req, struct __k_timespec *rem);
+long sys_clock_gettime(int clk, struct __k_timespec *ts);
+void clock_realtime(struct __k_timespec *ts);
+void rtc_init(void);
+
+/* sys_fs.c */
+long sys_read(int fd, void *buf, size_t n);
+long sys_write(int fd, const void *buf, size_t n);
+long sys_open(const char *path, int flags, mode_t mode);
+long sys_close(int fd);
+long sys_lseek(int fd, off_t *offset, int whence);
+long sys_dup(int fd);
+long sys_dup2(int oldfd, int newfd);
+long sys_pipe(int *fds);
+long sys_fcntl(int fd, int cmd, uintptr_t arg);
+long sys_ioctl(int fd, unsigned long req, void *arg);
+long sys_stat(const char *path, struct __k_stat *st);
+long sys_lstat(const char *path, struct __k_stat *st);
+long sys_fstat(int fd, struct __k_stat *st);
+long sys_mkdir(const char *path, mode_t mode);
+long sys_mknod(const char *path, mode_t mode, dev_t dev);
+long sys_rmdir(const char *path);
+long sys_unlink(const char *path);
+long sys_link(const char *oldpath, const char *newpath);
+long sys_symlink(const char *target, const char *path);
+long sys_readlink(const char *path, char *buf, size_t size);
+long sys_rename(const char *oldpath, const char *newpath);
+long sys_getdents(int fd, void *buf, size_t n);
+long sys_chdir(const char *path);
+long sys_fchdir(int fd);
+long sys_getcwd(char *buf, size_t size);
+long sys_umask(mode_t mask);
+long sys_access(const char *path, int mode);
+long sys_truncate(const char *path, uint32_t lo, uint32_t hi);
+long sys_ftruncate(int fd, uint32_t lo, uint32_t hi);
+long sys_chmod(const char *path, mode_t mode);
+long sys_fchmod(int fd, mode_t mode);
+long sys_chown(const char *path, uid_t uid, gid_t gid, int follow);
+long sys_fchown(int fd, uid_t uid, gid_t gid);
+long sys_utimens(const char *path, const struct __k_timespec *times);
+
+#endif
