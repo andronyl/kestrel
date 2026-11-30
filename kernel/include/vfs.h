@@ -87,6 +87,7 @@ struct file {
 #define DEV_TMPFS	1
 #define DEV_DEVFS	2
 #define DEV_PIPEFS	3
+#define DEV_PROCFS	4
 
 #define MKDEV(maj, min)	(((maj) << 8) | (min))
 #define MAJOR(d)	(((d) >> 8) & 0xff)
@@ -141,6 +142,9 @@ struct inode *tmpfs_create_root(void);
 /* devfs.c */
 struct inode *devfs_create_root(void);
 const struct file_ops *chrdev_fops(dev_t rdev);
+
+/* procfs.c */
+struct inode *procfs_create_root(void);
 
 /* initrd.c */
 void initrd_unpack(struct inode *root, const void *data, size_t size);

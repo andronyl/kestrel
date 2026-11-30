@@ -72,6 +72,46 @@ check "cat -" "x" "$(echo x | cat -)"
 check "/bin/[ program" "yes" "$(/bin/[ a = a ] && echo yes)"
 check "/bin/test program" "1" "$(/bin/test 1 -gt 2; echo $?)"
 
+# sed
+check "sed s///" "hello there" "$(echo hello world | sed 's/world/there/')"
+check "sed s///g and &" "[a][b][c]" "$(echo abc | sed 's/./[&]/g')"
+check "sed groups" "world hello" "$(echo hello world | sed 's/\(.*\) \(.*\)/\2 \1/')"
+check "sed -E" "2-1" "$(echo 1-2 | sed -E 's/([0-9])-([0-9])/\2-\1/')"
+check "sed -n p with address" "fig" "$(sed -n 3p fruit)"
+check "sed /re/d" "pear fig" "$(echo $(sed '/apple/d' fruit))"
+check "sed range" "apple fig" "$(echo $(sed -n '2,3p' fruit))"
+check "sed \$" "apple" "$(sed -n '$p' fruit)"
+check "sed y" "HELLO" "$(echo hello | sed 'y/ehlo/EHLO/')"
+check "sed hold space" "c b a" "$(printf 'a\nb\nc\n' | sed -n '1!G;h;$p' | tr '\n' ' ' | sed 's/ $//')"
+check "sed a and i" "<x> y" "$(echo y | sed 'i\
+<x>' | tr '\n' ' ' | sed 's/ $//')"
+check "sed = and q" "1 pear" "$(sed -n '=;p;q' fruit | tr '\n' ' ' | sed 's/ $//')"
+check "sed N and D" "pear apple" "$(sed -n '1{N;p;}' fruit | tr '\n' ' ' | sed 's/ $//')"
+check "sed branch loop" "a,b,c" "$(printf 'a\nb\nc\n' | sed ':x;N;$!bx;s/\n/,/g')"
+
+# find and xargs
+mkdir -p tree/sub && touch tree/one.c tree/sub/two.c tree/sub/three.h
+check "find -name" "tree/one.c tree/sub/two.c" "$(echo $(find tree -name '*.c' | sort))"
+check "find -type d" "tree tree/sub" "$(echo $(find tree -type d | sort))"
+check "find ! -o" "tree/sub/three.h" "$(find tree -type f ! -name '*.c')"
+check "find -exec ;" "one.c" "$(find tree -name one.c -exec basename {} \;)"
+check "find -exec +" "3" "$(find tree -type f -exec echo {} + | wc -w | (read n; echo $n))"
+check "find -maxdepth" "tree tree/one.c tree/sub" "$(echo $(find tree -maxdepth 1 | sort))"
+check "xargs" "a b c" "$(printf 'a\nb\nc\n' | xargs echo)"
+check "xargs -n" "a b|c|" "$(printf 'a b c' | xargs -n 2 printf '%s %s|' | sed 's/ |/|/g')"
+check "xargs -I" "<a> <b>" "$(printf 'a\nb\n' | xargs -I @ echo '<@>' | tr '\n' ' ' | sed 's/ $//')"
+
+# expr, cmp, stty, ps
+check "expr arithmetic" "7" "$(expr 1 + 2 \* 3)"
+check "expr comparison" "1" "$(expr abc \< abd)"
+check "expr match" "3" "$(expr abcdef : 'abc')"
+check "expr substring" "def" "$(expr abcdef : 'abc\(.*\)')"
+check "expr null result fails" "1" "$(expr 0 \& 1 >/dev/null; echo $?)"
+check "cmp equal" "0" "$(cp fruit f2; cmp fruit f2; echo $?)"
+check "cmp different" "1" "$(echo x >> f2; cmp -s fruit f2; echo $?)"
+check "ps lists itself" "1" "$(ps -e | grep -c ' ps$')"
+check "/proc/self names the reader" "(cut)" "$(cut -d' ' -f2 /proc/self/stat)"
+
 cd /
 rm -rf $d
 finish
