@@ -179,7 +179,7 @@ def main():
     args = ap.parse_args()
 
     cmd = [args.qemu, "-kernel", args.kernel, "-initrd", args.initrd,
-           "-m", "128M", "-display", "none", "-serial", "stdio",
+           "-m", "512M", "-display", "none", "-serial", "stdio",
            "-no-reboot", "-monitor", "none"]
     t = Checker()
     with open(args.log, "w") as log:
