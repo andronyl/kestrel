@@ -542,7 +542,12 @@ long sys_umask(mode_t mask)
 }
 
 /* access() checks with the real, not effective, ids. */
-long sys_access(const char *upath, int mode)
+/*
+ * access() checks with the real ids, as a set-user-ID program asks what
+ * its invoker may do; faccessat() with AT_EACCESS uses the effective ones.
+ */
+static long do_access(const char *upath, int mode, bool follow,
+    bool effective)
 {
 	struct cred saved = current->cred;
 	struct inode *ino;
@@ -555,9 +560,11 @@ long sys_access(const char *upath, int mode)
 	if (IS_ERR(path))
 		return PTR_ERR(path);
 
-	current->cred.euid = current->cred.uid;
-	current->cred.egid = current->cred.gid;
-	err = vfs_lookup(path, LOOKUP_FOLLOW, &ino);
+	if (!effective) {
+		current->cred.euid = current->cred.uid;
+		current->cred.egid = current->cred.gid;
+	}
+	err = vfs_lookup(path, follow ? LOOKUP_FOLLOW : 0, &ino);
 	if (!err) {
 		if (mode != F_OK)
 			err = inode_permission(ino, mode);
@@ -566,6 +573,11 @@ long sys_access(const char *upath, int mode)
 	current->cred = saved;
 	kfree(path);
 	return err;
+}
+
+long sys_access(const char *upath, int mode)
+{
+	return do_access(upath, mode, true, false);
 }
 
 static long do_truncate(struct inode *ino, off_t len)
@@ -836,18 +848,10 @@ long sys_fstatat(int dirfd, const char *path, struct __k_stat *st, int flag)
 
 long sys_faccessat(int dirfd, const char *path, int mode, int flag)
 {
-	if (flag & ~AT_EACCESS)
+	if (flag & ~(AT_EACCESS | AT_SYMLINK_NOFOLLOW))
 		return -EINVAL;
-	if (!(flag & AT_EACCESS))
-		return AT_CALL(dirfd, path, sys_access(path, mode));
-
-	/* With AT_EACCESS the check uses the effective ids. */
-	struct cred saved = current->cred;
-	current->cred.uid = current->cred.euid;
-	current->cred.gid = current->cred.egid;
-	long r = AT_CALL(dirfd, path, sys_access(path, mode));
-	current->cred = saved;
-	return r;
+	return AT_CALL(dirfd, path, do_access(path, mode,
+	    !(flag & AT_SYMLINK_NOFOLLOW), flag & AT_EACCESS));
 }
 
 long sys_mkdirat(int dirfd, const char *path, mode_t mode)

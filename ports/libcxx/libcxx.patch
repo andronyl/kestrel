@@ -1,6 +1,10 @@
+Tell libc++ about Kestrel: it has clock_gettime and CLOCK_MONOTONIC, C-locale
+*_l functions like musl's, no ctype table of its own, and a strerror that
+handles any number.
+
 --- a/libcxx/include/__config
 +++ b/libcxx/include/__config
-@@ -1176,7 +1176,7 @@
+@@ -890,7 +890,7 @@
  #  endif
  
  #  if defined(__BIONIC__) || defined(__NuttX__) || defined(__Fuchsia__) || defined(__wasi__) ||                        \
@@ -9,20 +13,19 @@
  #    define _LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE
  #  endif
  
---- a/libcxx/include/__locale
-+++ b/libcxx/include/__locale
-@@ -46,8 +46,9 @@
- #  include <xlocale.h>
+--- a/libcxx/include/__locale_dir/locale_base_api.h
++++ b/libcxx/include/__locale_dir/locale_base_api.h
+@@ -23,7 +23,9 @@
+ #  include <__locale_dir/locale_base_api/openbsd.h>
  #elif defined(__Fuchsia__)
- #  include <__support/fuchsia/xlocale.h>
--#elif defined(__wasi__)
--// WASI libc uses musl's locales support.
-+#elif defined(__wasi__) || defined(__kestrel__)
-+// WASI libc and Kestrel's libc have musl-like locales support: the
-+// *_l functions are those of the C locale.
- #  include <__support/musl/xlocale.h>
- #elif defined(_LIBCPP_HAS_MUSL_LIBC)
- #  include <__support/musl/xlocale.h>
+ #  include <__locale_dir/locale_base_api/fuchsia.h>
+-#elif defined(__wasi__) || defined(_LIBCPP_HAS_MUSL_LIBC)
++#elif defined(__wasi__) || defined(_LIBCPP_HAS_MUSL_LIBC) || defined(__kestrel__)
++// Kestrel's libc has musl-like locales support: the *_l functions are
++// those of the C locale.
+ #  include <__locale_dir/locale_base_api/musl.h>
+ #elif defined(__APPLE__) || defined(__FreeBSD__)
+ #  include <xlocale.h>
 --- a/libcxx/src/chrono.cpp
 +++ b/libcxx/src/chrono.cpp
 @@ -33,7 +33,9 @@
@@ -38,12 +41,12 @@
  
 --- a/libcxx/src/include/config_elast.h
 +++ b/libcxx/src/include/config_elast.h
-@@ -31,6 +31,8 @@
+@@ -29,6 +29,8 @@
+ // No _LIBCPP_ELAST needed on Fuchsia
+ #elif defined(__wasi__)
  // No _LIBCPP_ELAST needed on WASI
- #elif defined(__EMSCRIPTEN__)
- // No _LIBCPP_ELAST needed on Emscripten
 +#elif defined(__kestrel__)
 +// No _LIBCPP_ELAST needed on Kestrel
+ #elif defined(__EMSCRIPTEN__)
+ // No _LIBCPP_ELAST needed on Emscripten
  #elif defined(__linux__) || defined(_LIBCPP_HAS_MUSL_LIBC)
- #  define _LIBCPP_ELAST 4095
- #elif defined(__APPLE__)

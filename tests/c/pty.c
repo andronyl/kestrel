@@ -95,6 +95,27 @@ static void test_session(void)
 	CHECK(waitpid(pid, &status, 0) == pid, "closing the master ends the session");
 }
 
+/* The way terminal emulators set up a child: open the slave, then claim it. */
+static void test_ctty(void)
+{
+	int m = posix_openpt(O_RDWR | O_NOCTTY), status;
+	pid_t pid;
+
+	grantpt(m);
+	unlockpt(m);
+	pid = fork();
+	if (pid == 0) {
+		setsid();
+		int s = open(ptsname(m), O_RDWR);
+		_exit(s >= 0 && ioctl(s, TIOCSCTTY, 0) == 0 &&
+		    tcgetsid(s) == getpid() ? 0 : 1);
+	}
+	waitpid(pid, &status, 0);
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+	    "TIOCSCTTY on the terminal open already made controlling");
+	close(m);
+}
+
 static void test_shm(void)
 {
 	int fd = shm_open("/kestrel-test", O_RDWR | O_CREAT | O_EXCL, 0600);
@@ -115,6 +136,7 @@ int main(void)
 {
 	test_basics();
 	test_session();
+	test_ctty();
 	test_shm();
 	return DONE();
 }

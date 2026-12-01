@@ -2,15 +2,15 @@
 # LLVM's C++ runtime: the standard library (libc++), the C++ ABI library
 # (libc++abi) and the unwinder that C++ exceptions need (libunwind).
 NAME=libcxx
-VERSION=18.1.8
+VERSION=19.1.7
 llvm=https://github.com/llvm/llvm-project/releases/download/llvmorg-$VERSION
 URL=$llvm/runtimes-$VERSION.src.tar.xz
-SHA256=9997c2e91e5438e2963306ba5019d85b5384b467535632738d8670ced8f07cb3
-EXTRA="$llvm/cmake-$VERSION.src.tar.xz 59badef592dd34893cd319d42b323aaa990b452d05c7180ff20f23ab1b41e837
-$llvm/libcxx-$VERSION.src.tar.xz bdecf90be0072bc720fd5c9c8ab061cdb197edd0c8ad3e170dc3e6bfaa49f388
-$llvm/libcxxabi-$VERSION.src.tar.xz 256c30d724eeb72713bc08ae1692f53aaf4ebe8a1d662c92bf59e69d6c53dce9
-$llvm/libunwind-$VERSION.src.tar.xz c31577d16978b0da0e472ef751f74893a5b459a7ea4a383b75f7ab93cf1e6877
-$llvm/llvm-$VERSION.src.tar.xz f68cf90f369bc7d0158ba70d860b0cb34dbc163d6ff0ebc6cfa5e515b9b2e28d"
+SHA256=404c54c2df45a307331eba1372917ec480addf3b77ca9943ed4d7ea445efb08f
+EXTRA="$llvm/cmake-$VERSION.src.tar.xz 11c5a28f90053b0c43d0dec3d0ad579347fc277199c005206b963c19aae514e3
+$llvm/libcxx-$VERSION.src.tar.xz b736109650ffc750dbdc506483347b3713ded9d0300f48432b820ad66b6a9052
+$llvm/libcxxabi-$VERSION.src.tar.xz 4d25125109e3febe1393e9e30f93153333d82b48ce7bed637bd2daf52bf40172
+$llvm/libunwind-$VERSION.src.tar.xz 10e650f436bc416674f01b5e01177405886f4d0f0b2568c6808044eacad52ea0
+$llvm/llvm-$VERSION.src.tar.xz 96f833c6ad99a3e8e1d9aca5f439b8fd2c7efdcf83b664e0af1c0712c5315910"
 
 build() {
 	# The runtimes build finds its siblings by their plain names.

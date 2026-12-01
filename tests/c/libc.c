@@ -7,6 +7,7 @@
 #include <limits.h>
 #include <math.h>
 #include <regex.h>
+#include <search.h>
 #include <setjmp.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -402,6 +403,83 @@ static void test_stdio(void)
 	unlink(path);
 }
 
+static void test_memstreams(void)
+{
+	char buf[16], line[16], *p = NULL;
+	size_t len = 0;
+	FILE *f;
+
+	f = fmemopen(buf, sizeof(buf), "w+");
+	fprintf(f, "%d-%s", 42, "abc");
+	fflush(f);
+	CHECK(strcmp(buf, "42-abc") == 0, "fmemopen: writes land in the buffer");
+	rewind(f);
+	CHECK(fgets(line, sizeof(line), f) && strcmp(line, "42-abc") == 0,
+	    "fmemopen: and read back");
+	CHECK(fseek(f, 3, SEEK_SET) == 0 && fgetc(f) == 'a',
+	    "fmemopen: seeks");
+	fclose(f);
+
+	f = open_memstream(&p, &len);
+	for (int i = 0; i < 100; i++)
+		fprintf(f, "%02d", i);
+	CHECK(len == 200 && strncmp(p, "0001", 4) == 0 &&
+	    strcmp(p + 196, "9899") == 0, "open_memstream grows its buffer");
+	fclose(f);
+	CHECK(p[200] == '\0', "and ends it with a NUL");
+	free(p);
+}
+
+static int walked, walk_sorted = 1, walk_last = -1;
+static void count_node(const void *node, VISIT order, int level)
+{
+	int v = **(int *const *)node;
+
+	(void)level;
+	if (order == postorder || order == leaf) {
+		walked++;
+		walk_sorted &= v > walk_last;
+		walk_last = v;
+	}
+}
+
+static void test_search(void)
+{
+	static int keys[1000];
+	void *root = NULL;
+	int ok = 1;
+
+	for (int i = 0; i < 1000; i++) {
+		keys[i] = (i * 7919) % 1000;
+		tsearch(&keys[i], &root, cmp_int);
+	}
+	for (int i = 0; i < 1000; i++) {
+		int **p = tfind(&i, &root, cmp_int);
+		ok &= p && **p == i;
+	}
+	CHECK(ok, "tsearch and tfind");
+	twalk(root, count_node);
+	CHECK(walked == 1000 && walk_sorted, "twalk visits in order");
+	for (int i = 0; i < 1000; i += 2)
+		ok &= tdelete(&i, &root, cmp_int) != NULL;
+	int two = 2, three = 3;
+	CHECK(ok && !tfind(&two, &root, cmp_int) && tfind(&three, &root, cmp_int),
+	    "tdelete");
+
+	ENTRY e = { "apple", (void *)1 }, *r;
+	hcreate(16);
+	hsearch(e, ENTER);
+	e.key = "pear";
+	e.data = (void *)2;
+	hsearch(e, ENTER);
+	e.key = "apple";
+	r = hsearch(e, FIND);
+	CHECK(r && r->data == (void *)1, "hsearch");
+	e.key = "plum";
+	CHECK(!hsearch(e, FIND), "hsearch: missing key");
+	hdestroy();
+}
+
 static void test_sha1(void)
 {
 	static const struct { const char *in; const char *hex; } v[] = {
@@ -515,5 +593,7 @@ int main(void)
 	test_realpath();
 	test_setjmp();
 	test_stdio();
+	test_memstreams();
+	test_search();
 	return DONE();
 }

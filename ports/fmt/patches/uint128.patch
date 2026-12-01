@@ -1,0 +1,13 @@
+Without a native 128-bit integer (on i386), formatting a long double in
+hexadecimal needs operator~ on fmt's own 128-bit type, which it lacks.
+
+--- a/include/fmt/format.h
++++ b/include/fmt/format.h
+@@ -344,6 +344,7 @@
+   friend constexpr auto operator-(const uint128& lhs, uint64_t rhs) -> uint128 {
+     return {lhs.hi_ - (lhs.lo_ < rhs ? 1 : 0), lhs.lo_ - rhs};
+   }
++  constexpr auto operator~() const -> uint128 { return {~hi_, ~lo_}; }
+   FMT_CONSTEXPR auto operator>>(int shift) const -> uint128 {
+     if (shift == 64) return {0, hi_};
+     if (shift > 64) return uint128(0, hi_) >> (shift - 64);

@@ -1,0 +1,33 @@
+Before exec, VTE marks every descriptor close-on-exec, walking up to the
+descriptor limit.  It reads that limit only where it knows getrlimit is
+async-signal-safe; elsewhere it gives up and the shell never starts.
+On Kestrel getrlimit is a bare system call.
+
+--- a/src/missing.cc
++++ b/src/missing.cc
+@@ -107,21 +107,22 @@
+ }
+ #endif /* __linux__ */
+ 
+-#ifdef __GLIBC__
++#if defined(__GLIBC__) || defined(__kestrel__)
+ {
+         struct rlimit rlim;
+ 
+         /* Use getrlimit() function provided by the system if it is known to be
+          * async-signal safe.
+          *
+-         * According to the glibc manual, getrlimit is AS-safe.
++         * According to the glibc manual, getrlimit is AS-safe.  On
++         * Kestrel it is a system call and nothing more.
+          */
+         if (getrlimit(RLIMIT_NOFILE, &rlim) == 0)
+                 return rlim.rlim_max;
+ }
+ 
+         /* fallback */
+-#endif /* __GLIBC__ */
++#endif /* __GLIBC__ || __kestrel__ */
+ 
+ #endif /* HAVE_SYS_RESOURCE_H */
+ 

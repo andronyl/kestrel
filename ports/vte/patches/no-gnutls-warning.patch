@@ -1,0 +1,14 @@
+Without GnuTLS, VTE warns in every new terminal that scrollback is written
+to disk unencrypted.  On Kestrel /tmp, where it goes, is in memory.
+
+--- a/src/vte.cc
++++ b/src/vte.cc
+@@ -8404,7 +8404,7 @@
+         }
+ #endif
+ 
+-#if !WITH_GNUTLS
++#if !WITH_GNUTLS && !defined(__kestrel__)
+         std::string str{"\e[1m\e[31m"};
+         str.append(_("WARNING"));
+         str.append(":\e[39m ");

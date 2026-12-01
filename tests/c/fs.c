@@ -170,6 +170,9 @@ static void test_links(void)
 	    "stat follows a dangling symlink: ENOENT");
 	CHECK(lstat(DIR_ "/sym", &st) == 0 && S_ISLNK(st.st_mode),
 	    "lstat sees the link itself");
+	CHECK(faccessat(AT_FDCWD, DIR_ "/sym", F_OK, 0) < 0 &&
+	    faccessat(AT_FDCWD, DIR_ "/sym", F_OK, AT_SYMLINK_NOFOLLOW) == 0,
+	    "faccessat with AT_SYMLINK_NOFOLLOW checks the link");
 	close(open(DIR_ "/target-file", O_CREAT | O_WRONLY, 0600));
 	CHECK(stat(DIR_ "/sym", &st) == 0 && S_ISREG(st.st_mode),
 	    "stat through a symlink");

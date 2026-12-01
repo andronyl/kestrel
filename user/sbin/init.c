@@ -110,6 +110,8 @@ int main(void)
 	setenv("TERM", "vt100", 1);
 	setenv("USER", "root", 1);
 	setenv("LOGNAME", "root", 1);
+	/* Text is UTF-8 (the console and terminal programs expect it). */
+	setenv("LANG", "C.UTF-8", 1);
 
 	if (access(RC, R_OK) == 0) {
 		char *rc[] = { "sh", RC, NULL };

@@ -12,6 +12,13 @@ build() {
 	gnu_make
 }
 
+# The compositor is off by default: on a frame buffer drawn by the CPU
+# it costs more than it gives, and windows with an alpha channel (as
+# xfce4-terminal's) come out blank with it.
 install() {
 	gnu_install
+	for root in "$sysroot" "$destdir"; do
+		sed -i 's/^use_compositing=true$/use_compositing=false/' \
+		    "$root/usr/share/xfwm4/defaults"
+	done
 }

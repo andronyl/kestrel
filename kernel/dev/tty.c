@@ -590,6 +590,9 @@ int tty_ioctl(struct file *f, unsigned long req, void *arg)
 		return 0;
 	}
 	case TIOCSCTTY:
+		/* Opening it may already have made it ours (no O_NOCTTY). */
+		if (p->ctty == tty && tty->sid == p->sid)
+			return 0;
 		if (p->sid != p->tgid || p->ctty)
 			return -EPERM;
 		if (tty->sid && tty->sid != p->sid)
