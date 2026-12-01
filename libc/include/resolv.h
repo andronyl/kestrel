@@ -6,6 +6,9 @@
 #ifndef _RESOLV_H
 #define _RESOLV_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <arpa/nameser.h>
 #include <netinet/in.h>
 
@@ -49,5 +52,7 @@ int res_nsearch(res_state state, const char *name, int class, int type,
 int dn_expand(const unsigned char *msg, const unsigned char *eom,
     const unsigned char *src, char *dst, int dstsize);
 int dn_skipname(const unsigned char *src, const unsigned char *eom);
+
+__END_DECLS
 
 #endif

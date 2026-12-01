@@ -2,6 +2,9 @@
 #ifndef _INTTYPES_H
 #define _INTTYPES_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stdint.h>
 
 typedef struct {
@@ -86,5 +89,7 @@ intmax_t imaxabs(intmax_t i);
 imaxdiv_t imaxdiv(intmax_t a, intmax_t b);
 intmax_t strtoimax(const char *s, char **end, int base);
 uintmax_t strtoumax(const char *s, char **end, int base);
+
+__END_DECLS
 
 #endif

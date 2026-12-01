@@ -2,6 +2,9 @@
 #ifndef _SCHED_H
 #define _SCHED_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 #include <time.h>
 
@@ -17,5 +20,7 @@ struct sched_param {
 int sched_yield(void);
 int sched_get_priority_max(int policy);
 int sched_get_priority_min(int policy);
+
+__END_DECLS
 
 #endif

@@ -7,6 +7,9 @@
 #ifndef _PTHREAD_H
 #define _PTHREAD_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sched.h>
 #include <signal.h>
 #include <sys/types.h>
@@ -201,5 +204,7 @@ void __pthread_cleanup_pop(struct __ptcleanup *c, int run);
 	do { struct __ptcleanup __cb; __pthread_cleanup_push(&__cb, fn, arg);
 #define pthread_cleanup_pop(run) \
 	__pthread_cleanup_pop(&__cb, (run)); } while (0)
+
+__END_DECLS
 
 #endif

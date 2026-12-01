@@ -2,6 +2,9 @@
 #ifndef _ENDIAN_H
 #define _ENDIAN_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stdint.h>
 
 #define LITTLE_ENDIAN	1234
@@ -24,5 +27,7 @@
 #define htole64(x)	((uint64_t)(x))
 #define be64toh(x)	__builtin_bswap64(x)
 #define le64toh(x)	((uint64_t)(x))
+
+__END_DECLS
 
 #endif

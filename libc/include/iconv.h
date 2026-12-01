@@ -6,6 +6,9 @@
 #ifndef _ICONV_H
 #define _ICONV_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stddef.h>
 
 typedef struct __iconv *iconv_t;
@@ -14,5 +17,7 @@ iconv_t iconv_open(const char *to, const char *from);
 size_t iconv(iconv_t cd, char **restrict in, size_t *restrict inleft,
     char **restrict out, size_t *restrict outleft);
 int iconv_close(iconv_t cd);
+
+__END_DECLS
 
 #endif

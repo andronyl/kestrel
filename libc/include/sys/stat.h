@@ -2,6 +2,9 @@
 #ifndef _SYS_STAT_H
 #define _SYS_STAT_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 #include <time.h>
 #include <abi/stat.h>
@@ -47,5 +50,7 @@ int mkdirat(int dirfd, const char *path, mode_t mode);
 int mknodat(int dirfd, const char *path, mode_t mode, dev_t dev);
 int mkfifoat(int dirfd, const char *path, mode_t mode);
 int fchmodat(int dirfd, const char *path, mode_t mode, int flag);
+
+__END_DECLS
 
 #endif

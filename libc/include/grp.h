@@ -2,6 +2,9 @@
 #ifndef _GRP_H
 #define _GRP_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 
 struct group {
@@ -22,5 +25,7 @@ struct group *getgrent(void);
 void setgrent(void);
 void endgrent(void);
 int getgrouplist(const char *user, gid_t group, gid_t *groups, int *ngroups);
+
+__END_DECLS
 
 #endif

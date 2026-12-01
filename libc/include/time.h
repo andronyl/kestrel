@@ -2,6 +2,9 @@
 #ifndef _TIME_H
 #define _TIME_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 #include <abi/time.h>
 
@@ -50,5 +53,11 @@ void tzset(void);
 extern char *tzname[2];
 extern long timezone;
 extern int daylight;
+
+#include <bits/locale_t.h>
+size_t strftime_l(char *restrict s, size_t max, const char *restrict fmt,
+    const struct tm *restrict tm, locale_t loc);
+
+__END_DECLS
 
 #endif

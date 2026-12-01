@@ -2,6 +2,9 @@
 #ifndef _SYS_STATVFS_H
 #define _SYS_STATVFS_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 #include <abi/statvfs.h>
 
@@ -25,5 +28,7 @@ struct statvfs {
 
 int statvfs(const char *restrict path, struct statvfs *restrict buf);
 int fstatvfs(int fd, struct statvfs *buf);
+
+__END_DECLS
 
 #endif

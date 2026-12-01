@@ -19,9 +19,12 @@ driver=${KESTREL_DRIVER:-clang}
 
 mode=exe
 static=${KESTREL_STATIC:-0}
+cxxinc=yes cxxlink=yes
 for arg in "$@"; do
 	case $arg in
 	-c|-S|-E|-M|-MM) mode=compile ;;
+	-nostdinc++) cxxinc=no ;;		# building libc++ itself
+	-nostdlib++) cxxlink=no ;;
 	-shared) [ $mode = compile ] || mode=shared ;;
 	-static) static=1 ;;
 	esac
@@ -30,12 +33,20 @@ done
 
 # Our headers come first; the compiler's own (float.h, stdatomic.h, ...)
 # fill in what libc does not provide.
+# For C++, libc++'s headers go before both: its <math.h> and friends
+# wrap libc's.  -nostdinc++ and -nostdlib++ leave libc++ out.
 cflags="--target=i686-unknown-none-elf -march=i686 -fno-pie
-	-fno-stack-protector -D__kestrel__ -nostdinc
-	-isystem $sysroot/usr/include -isystem $resource/include"
+	-fno-stack-protector -D__kestrel__ -D__unix__ -D__unix -nostdinc"
+cxxlibs=
 case $driver in
-*++) cflags="$cflags -isystem $sysroot/usr/include/c++/v1" ;;
+*++)
+	cflags="$cflags -nostdinc++"
+	[ $cxxinc = yes ] &&
+	    cflags="$cflags -isystem $sysroot/usr/include/c++/v1"
+	[ $cxxlink = yes ] && [ -f "$sysroot/usr/lib/libc++.so" ] &&
+	    cxxlibs="-lc++ -lc++abi" ;;
 esac
+cflags="$cflags -isystem $sysroot/usr/include -isystem $resource/include"
 
 # Everything is in libc: -lm, -lpthread and friends add nothing.
 filtered=
@@ -58,15 +69,15 @@ case $mode in
 compile)
 	eval exec $driver $cflags "$filtered" ;;
 shared)
-	eval exec $driver $cflags $ldflags -shared "$filtered" \
-	    -L"$sysroot/usr/lib" -lc ;;
+	eval exec $driver $cflags $ldflags -shared "$sysroot/usr/lib/crtdso.o" \
+	    "$filtered" -L"$sysroot/usr/lib" $cxxlibs -lc ;;
 esac
 if [ $static = 1 ]; then
 	eval exec $driver $cflags $ldflags -static \
 	    -Wl,--image-base=0x08048000 \
-	    "$sysroot/usr/lib/crt0.o" "$filtered" \
-	    -L"$sysroot/usr/lib" -Wl,-Bstatic -lc
+	    "$sysroot/usr/lib/crt0.o" "$sysroot/usr/lib/crtdso.o" "$filtered" \
+	    -L"$sysroot/usr/lib" -Wl,-Bstatic $cxxlibs -lc
 fi
 eval exec $driver $cflags $ldflags -Wl,--no-pie \
     -Wl,--dynamic-linker=/lib/ld-kestrel.so.1 -Wl,--image-base=0x08048000 \
-    "$sysroot/usr/lib/crt0.o" "$filtered" -L"$sysroot/usr/lib" -lc
+    "$sysroot/usr/lib/crt0.o" "$sysroot/usr/lib/crtdso.o" "$filtered" -L"$sysroot/usr/lib" $cxxlibs -lc

@@ -2,6 +2,9 @@
 #ifndef _STDINT_H
 #define _STDINT_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 typedef __INT8_TYPE__		int8_t;
 typedef __INT16_TYPE__		int16_t;
 typedef __INT32_TYPE__		int32_t;
@@ -67,5 +70,7 @@ typedef __UINTMAX_TYPE__	uintmax_t;
 #define UINT64_C(c)	c ## ULL
 #define INTMAX_C(c)	c ## LL
 #define UINTMAX_C(c)	c ## ULL
+
+__END_DECLS
 
 #endif

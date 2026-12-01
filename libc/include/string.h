@@ -2,6 +2,9 @@
 #ifndef _STRING_H
 #define _STRING_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stddef.h>
 #include <strings.h>	/* as on most systems, for older programs */
 
@@ -44,5 +47,13 @@ char *strndup(const char *s, size_t n);
 char *strerror(int err);
 int strerror_r(int err, char *buf, size_t len);
 char *strsignal(int sig);
+
+#include <bits/locale_t.h>
+int strcoll_l(const char *a, const char *b, locale_t loc);
+size_t strxfrm_l(char *restrict dst, const char *restrict src, size_t n,
+    locale_t loc);
+char *strerror_l(int err, locale_t loc);
+
+__END_DECLS
 
 #endif

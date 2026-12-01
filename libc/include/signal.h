@@ -2,6 +2,9 @@
 #ifndef _SIGNAL_H
 #define _SIGNAL_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 #include <abi/signal.h>
 
@@ -62,5 +65,7 @@ int killpg(pid_t pgrp, int sig);
 int raise(int sig);
 void psignal(int sig, const char *msg);
 char *strsignal(int sig);
+
+__END_DECLS
 
 #endif

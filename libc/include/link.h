@@ -2,6 +2,9 @@
 #ifndef _LINK_H
 #define _LINK_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <elf.h>
 #include <stddef.h>
 
@@ -20,5 +23,7 @@ struct dl_phdr_info {
 
 int dl_iterate_phdr(int (*cb)(struct dl_phdr_info *info, size_t size,
     void *data), void *data);
+
+__END_DECLS
 
 #endif

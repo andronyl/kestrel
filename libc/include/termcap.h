@@ -7,6 +7,9 @@
 #ifndef _TERMCAP_H
 #define _TERMCAP_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 extern char PC;
 extern char *UP;
 extern char *BC;
@@ -18,5 +21,7 @@ int tgetnum(const char *id);
 char *tgetstr(const char *id, char **area);
 char *tgoto(const char *cap, int col, int row);
 int tputs(const char *str, int affcnt, int (*putc)(int));
+
+__END_DECLS
 
 #endif

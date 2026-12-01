@@ -3,6 +3,11 @@
 #ifndef _SYS_KD_H
 #define _SYS_KD_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <abi/fb.h>
+
+__END_DECLS
 
 #endif

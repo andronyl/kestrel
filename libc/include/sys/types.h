@@ -2,6 +2,9 @@
 #ifndef _SYS_TYPES_H
 #define _SYS_TYPES_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stddef.h>
 #include <abi/types.h>
 
@@ -77,5 +80,7 @@ typedef struct { int __type, __pshared, __robust, __protocol; } pthread_mutexatt
 typedef struct { int __clock, __pshared; } pthread_condattr_t;
 typedef struct { int __pshared; } pthread_rwlockattr_t;
 typedef struct { int __pshared; } pthread_barrierattr_t;
+
+__END_DECLS
 
 #endif

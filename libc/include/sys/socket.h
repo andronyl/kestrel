@@ -6,6 +6,9 @@
 #ifndef _SYS_SOCKET_H
 #define _SYS_SOCKET_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 #include <sys/uio.h>
 #include <abi/socket.h>
@@ -108,5 +111,7 @@ int getpeername(int fd, struct sockaddr *restrict addr,
     socklen_t *restrict len);
 int sockatmark(int fd);
 int getpeereid(int fd, uid_t *uid, gid_t *gid);
+
+__END_DECLS
 
 #endif

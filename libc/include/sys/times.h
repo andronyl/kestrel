@@ -2,6 +2,9 @@
 #ifndef _SYS_TIMES_H
 #define _SYS_TIMES_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 
 struct tms {
@@ -12,5 +15,7 @@ struct tms {
 };
 
 clock_t times(struct tms *buf);
+
+__END_DECLS
 
 #endif

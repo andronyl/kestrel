@@ -1,0 +1,49 @@
+--- a/libcxx/include/__config
++++ b/libcxx/include/__config
+@@ -1176,7 +1176,7 @@
+ #  endif
+ 
+ #  if defined(__BIONIC__) || defined(__NuttX__) || defined(__Fuchsia__) || defined(__wasi__) ||                        \
+-      defined(_LIBCPP_HAS_MUSL_LIBC) || defined(__OpenBSD__)
++      defined(_LIBCPP_HAS_MUSL_LIBC) || defined(__OpenBSD__) || defined(__kestrel__)
+ #    define _LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE
+ #  endif
+ 
+--- a/libcxx/include/__locale
++++ b/libcxx/include/__locale
+@@ -46,8 +46,9 @@
+ #  include <xlocale.h>
+ #elif defined(__Fuchsia__)
+ #  include <__support/fuchsia/xlocale.h>
+-#elif defined(__wasi__)
+-// WASI libc uses musl's locales support.
++#elif defined(__wasi__) || defined(__kestrel__)
++// WASI libc and Kestrel's libc have musl-like locales support: the
++// *_l functions are those of the C locale.
+ #  include <__support/musl/xlocale.h>
+ #elif defined(_LIBCPP_HAS_MUSL_LIBC)
+ #  include <__support/musl/xlocale.h>
+--- a/libcxx/src/chrono.cpp
++++ b/libcxx/src/chrono.cpp
+@@ -33,7 +33,9 @@
+ 
+ // OpenBSD does not have a fully conformant suite of POSIX timers, but
+ // it does have clock_gettime and CLOCK_MONOTONIC which is all we need.
+-#if defined(__APPLE__) || defined(__gnu_hurd__) || defined(__OpenBSD__) || (defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0)
++// Kestrel likewise.
++#if defined(__APPLE__) || defined(__gnu_hurd__) || defined(__OpenBSD__) || defined(__kestrel__) ||                    \
++    (defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0)
+ #  define _LIBCPP_HAS_CLOCK_GETTIME
+ #endif
+ 
+--- a/libcxx/src/include/config_elast.h
++++ b/libcxx/src/include/config_elast.h
+@@ -31,6 +31,8 @@
+ // No _LIBCPP_ELAST needed on WASI
+ #elif defined(__EMSCRIPTEN__)
+ // No _LIBCPP_ELAST needed on Emscripten
++#elif defined(__kestrel__)
++// No _LIBCPP_ELAST needed on Kestrel
+ #elif defined(__linux__) || defined(_LIBCPP_HAS_MUSL_LIBC)
+ #  define _LIBCPP_ELAST 4095
+ #elif defined(__APPLE__)

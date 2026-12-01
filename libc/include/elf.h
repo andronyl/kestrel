@@ -3,6 +3,9 @@
 #ifndef _ELF_H
 #define _ELF_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stdint.h>
 
 typedef uint16_t Elf32_Half;
@@ -249,5 +252,7 @@ typedef struct {
 	Elf32_Word	n_descsz;
 	Elf32_Word	n_type;
 } Elf32_Nhdr;
+
+__END_DECLS
 
 #endif

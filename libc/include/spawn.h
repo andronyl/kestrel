@@ -2,6 +2,9 @@
 #ifndef _SPAWN_H
 #define _SPAWN_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sched.h>
 #include <signal.h>
 #include <sys/types.h>
@@ -60,5 +63,7 @@ int posix_spawnattr_getsigmask(const posix_spawnattr_t *restrict attr,
     sigset_t *restrict set);
 int posix_spawnattr_setsigmask(posix_spawnattr_t *restrict attr,
     const sigset_t *restrict set);
+
+__END_DECLS
 
 #endif

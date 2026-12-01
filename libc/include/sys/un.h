@@ -2,6 +2,9 @@
 #ifndef _SYS_UN_H
 #define _SYS_UN_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/socket.h>
 
 struct sockaddr_un {
@@ -10,5 +13,7 @@ struct sockaddr_un {
 };
 
 #define SUN_LEN(s)	(sizeof(sa_family_t) + __builtin_strlen((s)->sun_path))
+
+__END_DECLS
 
 #endif

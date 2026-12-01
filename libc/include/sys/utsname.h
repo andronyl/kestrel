@@ -2,6 +2,9 @@
 #ifndef _SYS_UTSNAME_H
 #define _SYS_UTSNAME_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <abi/utsname.h>
 
 struct utsname {
@@ -13,5 +16,7 @@ struct utsname {
 };
 
 int uname(struct utsname *buf);
+
+__END_DECLS
 
 #endif

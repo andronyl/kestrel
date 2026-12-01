@@ -2,6 +2,9 @@
 #ifndef _NETINET_IN_H
 #define _NETINET_IN_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stdint.h>
 #include <sys/socket.h>
 
@@ -145,5 +148,7 @@ extern const struct in6_addr in6addr_loopback;
 #define ntohs(x)	((uint16_t)__builtin_bswap16(x))
 #define htonl(x)	((uint32_t)__builtin_bswap32(x))
 #define ntohl(x)	((uint32_t)__builtin_bswap32(x))
+
+__END_DECLS
 
 #endif

@@ -2,6 +2,9 @@
 #ifndef _DIRENT_H
 #define _DIRENT_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 #include <abi/dirent.h>
 
@@ -26,5 +29,7 @@ int scandir(const char *path, struct dirent ***list,
 
 int readdir_r(DIR *restrict d, struct dirent *restrict entry,
     struct dirent **restrict result);
+
+__END_DECLS
 
 #endif

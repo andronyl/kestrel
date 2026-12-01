@@ -3,6 +3,9 @@
 #ifndef _MNTENT_H
 #define _MNTENT_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stdio.h>
 #include <paths.h>
 
@@ -32,5 +35,7 @@ struct mntent *getmntent_r(FILE *f, struct mntent *ent, char *buf, int size);
 int addmntent(FILE *f, const struct mntent *ent);
 int endmntent(FILE *f);
 char *hasmntopt(const struct mntent *ent, const char *opt);
+
+__END_DECLS
 
 #endif

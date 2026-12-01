@@ -2,11 +2,16 @@
 #ifndef _BITS_WINSIZE_H
 #define _BITS_WINSIZE_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 struct winsize {
 	unsigned short	ws_row;
 	unsigned short	ws_col;
 	unsigned short	ws_xpixel;
 	unsigned short	ws_ypixel;
 };
+
+__END_DECLS
 
 #endif

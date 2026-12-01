@@ -4,6 +4,9 @@
 #ifndef _TERM_H
 #define _TERM_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <termcap.h>
 
 #define OK	0
@@ -20,5 +23,7 @@ int tigetflag(const char *name);
 char *tparm(const char *str, ...);
 char *tiparm(const char *str, ...);
 int putp(const char *str);
+
+__END_DECLS
 
 #endif

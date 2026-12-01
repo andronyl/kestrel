@@ -2,6 +2,9 @@
 #ifndef _SYS_TIME_H
 #define _SYS_TIME_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/select.h>
 #include <sys/types.h>
 #include <bits/timeval.h>
@@ -18,5 +21,7 @@ int utimes(const char *path, const struct timeval times[2]);
 #define timerclear(t)	((t)->tv_sec = (t)->tv_usec = 0)
 #define timercmp(a, b, op) ((a)->tv_sec == (b)->tv_sec ?		\
 	(a)->tv_usec op (b)->tv_usec : (a)->tv_sec op (b)->tv_sec)
+
+__END_DECLS
 
 #endif

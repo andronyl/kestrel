@@ -9,7 +9,9 @@
  */
 #include <errno.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -216,17 +218,28 @@ int wctomb(char *s, wchar_t wc)
 	return (int)wcrtomb(s, wc, NULL);
 }
 
-size_t mbsrtowcs(wchar_t *restrict dst, const char **restrict src,
-    size_t len, mbstate_t *restrict ps)
+/*
+ * Convert at most nms bytes of *src.  A character cut off by that limit
+ * is left in *ps, to be finished by the next call.
+ */
+size_t mbsnrtowcs(wchar_t *restrict dst, const char **restrict src,
+    size_t nms, size_t len, mbstate_t *restrict ps)
 {
+	static mbstate_t internal;
 	const char *s = *src;
 	size_t n = 0;
 
+	if (!ps)
+		ps = &internal;
 	while (!dst || n < len) {
 		wchar_t wc;
-		size_t r = mbrtowc(&wc, s, 4, ps);
+		size_t r = mbrtowc(&wc, s, nms < 4 ? nms : 4, ps);
 		if (r == (size_t)-1)
 			return r;
+		if (r == (size_t)-2) {		/* the limit split a character */
+			s += nms;
+			break;
+		}
 		if (r == 0) {
 			if (dst) {
 				dst[n] = 0;
@@ -237,20 +250,29 @@ size_t mbsrtowcs(wchar_t *restrict dst, const char **restrict src,
 		if (dst)
 			dst[n] = wc;
 		s += r;
+		nms -= r;
 		n++;
 	}
-	*src = s;
+	if (dst)
+		*src = s;
 	return n;
 }
 
-size_t wcsrtombs(char *restrict dst, const wchar_t **restrict src,
+size_t mbsrtowcs(wchar_t *restrict dst, const char **restrict src,
     size_t len, mbstate_t *restrict ps)
+{
+	return mbsnrtowcs(dst, src, (size_t)-1, len, ps);
+}
+
+/* Convert at most nwc wide characters of *src. */
+size_t wcsnrtombs(char *restrict dst, const wchar_t **restrict src,
+    size_t nwc, size_t len, mbstate_t *restrict ps)
 {
 	const wchar_t *w = *src;
 	char buf[4];
 	size_t n = 0;
 
-	for (;; w++) {
+	for (; nwc > 0; w++, nwc--) {
 		size_t r = wcrtomb(buf, *w, ps);
 		if (r == (size_t)-1)
 			return r;
@@ -265,8 +287,15 @@ size_t wcsrtombs(char *restrict dst, const wchar_t **restrict src,
 		}
 		n += r;
 	}
-	*src = w;
+	if (dst)
+		*src = w;
 	return n;
+}
+
+size_t wcsrtombs(char *restrict dst, const wchar_t **restrict src,
+    size_t len, mbstate_t *restrict ps)
+{
+	return wcsnrtombs(dst, src, (size_t)-1, len, ps);
 }
 
 size_t mbstowcs(wchar_t *restrict dst, const char *restrict src, size_t n)
@@ -455,39 +484,141 @@ static char *narrow(const wchar_t *s, size_t *consumed)
 	return b;
 }
 
-long wcstol(const wchar_t *restrict s, wchar_t **restrict end, int base)
-{
-	size_t n;
-	char *b = narrow(s, &n), *e;
-	long v;
-
-	if (!b) {
-		if (end)
-			*end = (wchar_t *)s;
-		return 0;
-	}
-	v = strtol(b, &e, base);
-	if (end)
-		*end = (wchar_t *)s + (e - b);
-	free(b);
-	return v;
+/*
+ * The wcsto* functions: each converts the narrow copy with its strto*
+ * counterpart, then maps the end pointer back.
+ */
+#define WCSTO(name, type, call)						\
+type name(const wchar_t *restrict s, wchar_t **restrict end WCSTO_ARGS) \
+{									\
+	size_t n;							\
+	char *b = narrow(s, &n), *e;					\
+	type v;								\
+									\
+	if (!b) {							\
+		if (end)						\
+			*end = (wchar_t *)s;				\
+		return 0;						\
+	}								\
+	v = call;							\
+	if (end)							\
+		*end = (wchar_t *)s + (e - b);				\
+	free(b);							\
+	return v;							\
 }
 
-unsigned long wcstoul(const wchar_t *restrict s, wchar_t **restrict end,
-    int base)
-{
-	size_t n;
-	char *b = narrow(s, &n), *e;
-	unsigned long v;
+#define WCSTO_ARGS , int base
+WCSTO(wcstol, long, strtol(b, &e, base))
+WCSTO(wcstoul, unsigned long, strtoul(b, &e, base))
+WCSTO(wcstoll, long long, strtoll(b, &e, base))
+WCSTO(wcstoull, unsigned long long, strtoull(b, &e, base))
+#undef WCSTO_ARGS
+#define WCSTO_ARGS
+WCSTO(wcstod, double, strtod(b, &e))
+WCSTO(wcstof, float, strtof(b, &e))
+WCSTO(wcstold, long double, strtold(b, &e))
+#undef WCSTO_ARGS
 
-	if (!b) {
-		if (end)
-			*end = (wchar_t *)s;
-		return 0;
+wchar_t *wcspbrk(const wchar_t *s, const wchar_t *accept)
+{
+	s += wcscspn(s, accept);
+	return *s ? (wchar_t *)s : NULL;
+}
+
+wchar_t *wcsncat(wchar_t *restrict d, const wchar_t *restrict s, size_t n)
+{
+	wchar_t *p = d + wcslen(d);
+
+	while (n-- && *s)
+		*p++ = *s++;
+	*p = 0;
+	return d;
+}
+
+size_t wcsnlen(const wchar_t *s, size_t max)
+{
+	size_t n = 0;
+
+	while (n < max && s[n])
+		n++;
+	return n;
+}
+
+wchar_t *wcstok(wchar_t *restrict s, const wchar_t *restrict sep,
+    wchar_t **restrict save)
+{
+	if (!s)
+		s = *save;
+	s += wcsspn(s, sep);
+	if (!*s) {
+		*save = s;
+		return NULL;
 	}
-	v = strtoul(b, &e, base);
-	if (end)
-		*end = (wchar_t *)s + (e - b);
-	free(b);
-	return v;
+	*save = s + wcscspn(s, sep);
+	if (**save)
+		*(*save)++ = 0;
+	return s;
+}
+
+/* Only the C locale: collation is code point order. */
+size_t wcsxfrm(wchar_t *restrict d, const wchar_t *restrict s, size_t n)
+{
+	size_t len = wcslen(s);
+
+	if (len < n)
+		wmemcpy(d, s, len + 1);
+	return len;
+}
+
+/*
+ * swprintf: the format is converted to a multibyte string, formatted by
+ * vsnprintf, and the result converted back.  Like the format, %s takes
+ * a multibyte string and %ls a wide one.  A result that does not fit in
+ * n wide characters is an error (-1), as C requires.
+ */
+int vswprintf(wchar_t *restrict s, size_t n, const wchar_t *restrict fmt,
+    va_list ap)
+{
+	const wchar_t *f = fmt;
+	size_t flen = wcsrtombs(NULL, &f, 0, NULL);
+	char *nfmt, *out;
+	int len;
+	va_list aq;
+
+	if (flen == (size_t)-1 || !(nfmt = malloc(flen + 1)))
+		return -1;
+	f = fmt;
+	wcsrtombs(nfmt, &f, flen + 1, NULL);
+	va_copy(aq, ap);
+	len = vsnprintf(NULL, 0, nfmt, aq);
+	va_end(aq);
+	if (len < 0 || !(out = malloc(len + 1))) {
+		free(nfmt);
+		return -1;
+	}
+	vsnprintf(out, len + 1, nfmt, ap);
+	free(nfmt);
+
+	size_t wlen = mbstowcs(NULL, out, 0);
+	if (wlen == (size_t)-1 || wlen >= n) {
+		free(out);
+		if (n)
+			s[0] = 0;
+		errno = EOVERFLOW;
+		return -1;
+	}
+	mbstowcs(s, out, n);
+	free(out);
+	return (int)wlen;
+}
+
+int swprintf(wchar_t *restrict s, size_t n, const wchar_t *restrict fmt, ...)
+{
+	va_list ap;
+	int r;
+
+	va_start(ap, fmt);
+	r = vswprintf(s, n, fmt, ap);
+	va_end(ap);
+	return r;
 }

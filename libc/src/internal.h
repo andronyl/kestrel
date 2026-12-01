@@ -94,4 +94,8 @@ void __run_atexit(void);
 /* signal.c */
 void __restore_rt(void);
 
+/* C++ static destructors (cxa_atexit.c). */
+int __cxa_atexit(void (*fn)(void *), void *arg, void *dso);
+void __cxa_finalize(void *dso);
+
 #endif

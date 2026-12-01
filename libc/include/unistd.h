@@ -2,6 +2,9 @@
 #ifndef _UNISTD_H
 #define _UNISTD_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stddef.h>
 #include <sys/types.h>
 #include <abi/fcntl.h>
@@ -156,5 +159,7 @@ long fpathconf(int fd, int name);
 int gethostname(char *name, size_t len);
 
 int getopt(int argc, char *const argv[], const char *optstring);
+
+__END_DECLS
 
 #endif

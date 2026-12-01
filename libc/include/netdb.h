@@ -6,6 +6,9 @@
 #ifndef _NETDB_H
 #define _NETDB_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <netinet/in.h>
 #include <sys/socket.h>
 
@@ -97,5 +100,7 @@ void endhostent(void);
 void sethostent(int stayopen);
 void endservent(void);
 void setservent(int stayopen);
+
+__END_DECLS
 
 #endif

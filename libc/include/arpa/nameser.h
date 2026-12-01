@@ -3,6 +3,9 @@
 #ifndef _ARPA_NAMESER_H
 #define _ARPA_NAMESER_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stdint.h>
 
 #define NS_PACKETSZ	512
@@ -116,5 +119,7 @@ typedef struct {
 } while (0)
 #define NS_GET16	GETSHORT
 #define NS_GET32	GETLONG
+
+__END_DECLS
 
 #endif

@@ -2,6 +2,9 @@
 #ifndef _MATH_H
 #define _MATH_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #define HUGE_VAL	__builtin_huge_val()
 #define HUGE_VALF	__builtin_huge_valf()
 #define HUGE_VALL	__builtin_huge_vall()
@@ -147,5 +150,7 @@ long double frexpl(long double x, int *exp);
 long double ldexpl(long double x, int exp);
 long double modfl(long double x, long double *ip);
 long double copysignl(long double x, long double y);
+
+__END_DECLS
 
 #endif

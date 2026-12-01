@@ -2,6 +2,9 @@
 #ifndef _FCNTL_H
 #define _FCNTL_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 #include <abi/fcntl.h>
 
@@ -21,5 +24,7 @@ int fcntl(int fd, int cmd, ...);
 int openat(int dirfd, const char *path, int flags, ...);
 
 int posix_fallocate(int fd, off_t off, off_t len);
+
+__END_DECLS
 
 #endif

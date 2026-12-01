@@ -2,6 +2,9 @@
 #ifndef _SETJMP_H
 #define _SETJMP_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <signal.h>
 
 /* ebx, esi, edi, ebp, esp, eip; then the signal mask for sigsetjmp. */
@@ -18,5 +21,7 @@ int _setjmp(jmp_buf env);
 _Noreturn void _longjmp(jmp_buf env, int val);
 int sigsetjmp(sigjmp_buf env, int savemask);
 _Noreturn void siglongjmp(sigjmp_buf env, int val);
+
+__END_DECLS
 
 #endif

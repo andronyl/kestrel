@@ -2,6 +2,9 @@
 #ifndef _UTIME_H
 #define _UTIME_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 
 struct utimbuf {
@@ -10,5 +13,7 @@ struct utimbuf {
 };
 
 int utime(const char *path, const struct utimbuf *times);
+
+__END_DECLS
 
 #endif

@@ -2,7 +2,9 @@
 #
 # Shared helpers for building third-party software for Kestrel.  A port
 # is a directory with a port.sh that sets NAME, VERSION, URL and SHA256
-# and defines build() and install(); this file does the rest.
+# and defines build() and install(); this file does the rest.  A port
+# made of several archives lists the others in EXTRA, one "URL SHA256"
+# per line; they are unpacked next to the first.
 #
 # Libraries are installed twice: into the sysroot, so that later ports
 # can build against them, and into the system image.  The image leaves
@@ -45,17 +47,24 @@ msg() {
 	printf '==> %s\n' "$*"
 }
 
-# Download the source once, and check it against the recorded hash.
-fetch() {
+# Download a source archive once, and check it against the recorded hash.
+fetch_one() {
 	mkdir -p "$distfiles"
-	file=$distfiles/$(basename "$URL")
+	file=$distfiles/$(basename "$1")
 	if [ ! -f "$file" ]; then
-		msg "fetching $URL"
-		curl -fsSL --retry 3 -o "$file.part" "$URL"
+		msg "fetching $1"
+		curl -fsSL --retry 3 -o "$file.part" "$1"
 		mv "$file.part" "$file"
 	fi
-	echo "$SHA256  $file" | sha256sum -c --quiet - ||
+	echo "$2  $file" | sha256sum -c --quiet - ||
 	    { echo "checksum mismatch for $file" >&2; exit 1; }
+}
+
+fetch() {
+	printf '%s\n' "${EXTRA:-}" | while read -r url sum; do
+		if [ -n "$url" ]; then fetch_one "$url" "$sum"; fi
+	done
+	fetch_one "$URL" "$SHA256"
 }
 
 extract() {
@@ -63,7 +72,12 @@ extract() {
 	rm -rf "$srcroot"
 	mkdir -p "$srcroot"
 	tar -xf "$file" -C "$srcroot"
-	src=$srcroot/$(ls "$srcroot")
+	src=$srcroot/$(tar -tf "$file" | head -1 | cut -d/ -f1)
+	printf '%s\n' "${EXTRA:-}" | while read -r url sum; do
+		if [ -n "$url" ]; then
+			tar -xf "$distfiles/$(basename "$url")" -C "$srcroot"
+		fi
+	done
 	for p in "$portdir"/patches/*.patch; do
 		[ -f "$p" ] || continue
 		msg "applying $(basename "$p")"
@@ -121,6 +135,21 @@ gnu_make() {
 gnu_install() {
 	quiet install-sysroot make DESTDIR="$sysroot" install "$@"
 	quiet install-image make DESTDIR="$destdir" install "$@"
+	tidy
+}
+
+# CMake, with the Kestrel toolchain file.
+cmake_build() {
+	quiet cmake-setup cmake -S "${CMAKE_SRC:-.}" -B out -G Ninja \
+	    -DCMAKE_TOOLCHAIN_FILE="$CMAKE_TOOLCHAIN" \
+	    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+	    -DCMAKE_INSTALL_LIBDIR=lib "$@"
+	quiet ninja ninja -C out -j"$JOBS"
+}
+
+cmake_install() {
+	quiet install-sysroot env DESTDIR="$sysroot" ninja -C out install
+	quiet install-image env DESTDIR="$destdir" ninja -C out install
 	tidy
 }
 

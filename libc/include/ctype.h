@@ -2,6 +2,9 @@
 #ifndef _CTYPE_H
 #define _CTYPE_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 int isalnum(int c);
 int isalpha(int c);
 int isascii(int c);
@@ -17,5 +20,24 @@ int isupper(int c);
 int isxdigit(int c);
 int tolower(int c);
 int toupper(int c);
+
+/* POSIX 2008: the same, in a given locale. */
+#include <bits/locale_t.h>
+int isalnum_l(int c, locale_t loc);
+int isalpha_l(int c, locale_t loc);
+int isblank_l(int c, locale_t loc);
+int iscntrl_l(int c, locale_t loc);
+int isdigit_l(int c, locale_t loc);
+int isgraph_l(int c, locale_t loc);
+int islower_l(int c, locale_t loc);
+int isprint_l(int c, locale_t loc);
+int ispunct_l(int c, locale_t loc);
+int isspace_l(int c, locale_t loc);
+int isupper_l(int c, locale_t loc);
+int isxdigit_l(int c, locale_t loc);
+int tolower_l(int c, locale_t loc);
+int toupper_l(int c, locale_t loc);
+
+__END_DECLS
 
 #endif

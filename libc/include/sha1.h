@@ -3,6 +3,9 @@
 #ifndef _SHA1_H
 #define _SHA1_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -19,5 +22,7 @@ typedef struct {
 void SHA1Init(SHA1_CTX *ctx);
 void SHA1Update(SHA1_CTX *ctx, const void *data, size_t len);
 void SHA1Final(uint8_t digest[SHA1_DIGEST_LENGTH], SHA1_CTX *ctx);
+
+__END_DECLS
 
 #endif

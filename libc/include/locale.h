@@ -6,6 +6,9 @@
 #ifndef _LOCALE_H
 #define _LOCALE_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #define LC_CTYPE	0
 #define LC_NUMERIC	1
 #define LC_TIME		2
@@ -15,7 +18,11 @@
 #define LC_ALL		6
 
 #ifndef NULL
+#ifdef __cplusplus
+#define NULL	__null
+#else
 #define NULL	((void *)0)
+#endif
 #endif
 
 struct lconv {
@@ -49,7 +56,7 @@ char *setlocale(int category, const char *locale);
 struct lconv *localeconv(void);
 
 /* Locale objects (POSIX.1-2008). */
-typedef struct __locale *locale_t;
+#include <bits/locale_t.h>
 
 #define LC_CTYPE_MASK		(1 << LC_CTYPE)
 #define LC_NUMERIC_MASK		(1 << LC_NUMERIC)
@@ -64,5 +71,7 @@ locale_t newlocale(int mask, const char *name, locale_t base);
 locale_t duplocale(locale_t loc);
 void freelocale(locale_t loc);
 locale_t uselocale(locale_t loc);
+
+__END_DECLS
 
 #endif

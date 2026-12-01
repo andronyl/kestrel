@@ -31,6 +31,7 @@ void __run_fini_array(void);
 _Noreturn void exit(int status)
 {
 	__run_atexit();
+	__cxa_finalize(0);	/* C++ static destructors */
 	__run_fini_array();
 	__stdio_exit();
 	_exit(status);

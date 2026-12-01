@@ -2,6 +2,9 @@
 #ifndef _REGEX_H
 #define _REGEX_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stddef.h>
 #include <sys/types.h>
 
@@ -49,5 +52,7 @@ int regexec(const regex_t *restrict re, const char *restrict s,
 size_t regerror(int err, const regex_t *restrict re, char *restrict buf,
     size_t size);
 void regfree(regex_t *re);
+
+__END_DECLS
 
 #endif

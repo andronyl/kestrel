@@ -3,6 +3,11 @@
 #ifndef _LINUX_FB_H
 #define _LINUX_FB_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <abi/fb.h>
+
+__END_DECLS
 
 #endif

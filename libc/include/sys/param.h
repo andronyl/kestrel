@@ -3,6 +3,9 @@
 #ifndef _SYS_PARAM_H
 #define _SYS_PARAM_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <limits.h>
 #include <endian.h>
 
@@ -26,5 +29,7 @@
 #define roundup(x, y)	(howmany(x, y) * (y))
 #define powerof2(x)	((((x) - 1) & (x)) == 0)
 #define nitems(a)	(sizeof(a) / sizeof((a)[0]))
+
+__END_DECLS
 
 #endif

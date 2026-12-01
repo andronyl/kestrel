@@ -2,6 +2,9 @@
 #ifndef _SYS_MMAN_H
 #define _SYS_MMAN_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 #include <abi/mman.h>
 
@@ -15,5 +18,7 @@ int mlock(const void *addr, size_t len);
 int munlock(const void *addr, size_t len);
 int shm_open(const char *name, int oflag, mode_t mode);
 int shm_unlink(const char *name);
+
+__END_DECLS
 
 #endif

@@ -60,6 +60,7 @@ $(B)/kernel.elf: $(KOBJS) kernel/kernel.ld
 LSRCS	:= $(wildcard libc/src/*.c libc/src/*/*.c libc/src/*.S) common/arith64.c
 LOBJS	:= $(patsubst %,$(B)/u/%.o,$(basename $(LSRCS)))
 CRT0	:= $(B)/u/libc/crt/crt0.o
+CRTDSO	:= $(B)/u/libc/crt/crtdso.o
 
 $(B)/u/%.o: %.c
 	@mkdir -p $(@D)
@@ -100,11 +101,11 @@ $(B)/libc.so: $(SOOBJS)
 # toolchain/kestrel-cc (see ports/).
 SYSROOT	:= $(B)/sysroot
 
-sysroot: $(B)/libc.a $(B)/libc.so $(CRT0)
+sysroot: $(B)/libc.a $(B)/libc.so $(CRT0) $(CRTDSO)
 	@mkdir -p $(SYSROOT)/usr/include $(SYSROOT)/usr/lib
 	cp -R libc/include/. $(SYSROOT)/usr/include/
 	cp -R include/abi $(SYSROOT)/usr/include/
-	cp $(B)/libc.a $(B)/libc.so $(CRT0) $(SYSROOT)/usr/lib/
+	cp $(B)/libc.a $(B)/libc.so $(CRT0) $(CRTDSO) $(SYSROOT)/usr/lib/
 	for lib in m pthread rt dl util termcap; do \
 		llvm-ar rcs $(SYSROOT)/usr/lib/lib$$lib.a; done
 

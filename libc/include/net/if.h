@@ -4,6 +4,9 @@
 #ifndef _NET_IF_H
 #define _NET_IF_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/socket.h>
 
 #define IF_NAMESIZE	16
@@ -58,5 +61,7 @@ unsigned if_nametoindex(const char *name);
 char *if_indextoname(unsigned index, char *name);
 struct if_nameindex *if_nameindex(void);
 void if_freenameindex(struct if_nameindex *ptr);
+
+__END_DECLS
 
 #endif

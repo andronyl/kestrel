@@ -2,6 +2,9 @@
 #ifndef _TERMIOS_H
 #define _TERMIOS_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 #include <abi/termios.h>
 #include <bits/winsize.h>
@@ -32,5 +35,7 @@ speed_t cfgetispeed(const struct termios *t);
 speed_t cfgetospeed(const struct termios *t);
 int cfsetispeed(struct termios *t, speed_t speed);
 int cfsetospeed(struct termios *t, speed_t speed);
+
+__END_DECLS
 
 #endif

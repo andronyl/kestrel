@@ -7,6 +7,9 @@
 #ifndef _DLFCN_H
 #define _DLFCN_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #define RTLD_LAZY	0x1
 #define RTLD_NOW	0x2
 #define RTLD_NOLOAD	0x4
@@ -28,5 +31,7 @@ void *dlsym(void *restrict handle, const char *restrict name);
 int dlclose(void *handle);
 char *dlerror(void);
 int dladdr(const void *addr, Dl_info *info);
+
+__END_DECLS
 
 #endif

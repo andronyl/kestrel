@@ -2,6 +2,9 @@
 #ifndef _STDLIB_H
 #define _STDLIB_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stddef.h>
 
 #define EXIT_SUCCESS	0
@@ -98,5 +101,14 @@ void qsort_r(void *base, size_t n, size_t size,
 int mkostemp(char *tmpl, int flags);
 int mkstemps(char *tmpl, int suffixlen);
 int mkostemps(char *tmpl, int suffixlen, int flags);
+
+/* Extensions (BSD, glibc): conversions in a given locale. */
+#include <bits/locale_t.h>
+float strtof_l(const char *restrict s, char **restrict end, locale_t loc);
+double strtod_l(const char *restrict s, char **restrict end, locale_t loc);
+long double strtold_l(const char *restrict s, char **restrict end,
+    locale_t loc);
+
+__END_DECLS
 
 #endif

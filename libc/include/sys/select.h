@@ -2,6 +2,9 @@
 #ifndef _SYS_SELECT_H
 #define _SYS_SELECT_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <signal.h>
 #include <sys/types.h>
 #include <time.h>
@@ -33,5 +36,7 @@ int select(int nfds, fd_set *restrict rd, fd_set *restrict wr,
 int pselect(int nfds, fd_set *restrict rd, fd_set *restrict wr,
     fd_set *restrict ex, const struct timespec *restrict timeout,
     const sigset_t *restrict mask);
+
+__END_DECLS
 
 #endif

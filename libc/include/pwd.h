@@ -2,6 +2,9 @@
 #ifndef _PWD_H
 #define _PWD_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 
 struct passwd {
@@ -24,5 +27,7 @@ int getpwnam_r(const char *name, struct passwd *pw, char *buf, size_t size,
     struct passwd **result);
 int getpwuid_r(uid_t uid, struct passwd *pw, char *buf, size_t size,
     struct passwd **result);
+
+__END_DECLS
 
 #endif

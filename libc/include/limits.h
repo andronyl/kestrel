@@ -2,6 +2,9 @@
 #ifndef _LIMITS_H
 #define _LIMITS_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #define CHAR_BIT	8
 #define SCHAR_MIN	(-128)
 #define SCHAR_MAX	127
@@ -52,5 +55,7 @@
 #define _POSIX_PIPE_BUF		512
 #define _POSIX_SSIZE_MAX	32767
 #define _POSIX2_LINE_MAX	2048
+
+__END_DECLS
 
 #endif

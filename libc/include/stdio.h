@@ -2,6 +2,9 @@
 #ifndef _STDIO_H
 #define _STDIO_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <stdarg.h>
 #include <stddef.h>
 #include <sys/types.h>
@@ -24,7 +27,10 @@
 #define SEEK_END	2
 #endif
 
+#ifndef __DEFINED_FILE
+#define __DEFINED_FILE
 typedef struct __FILE FILE;
+#endif
 typedef off_t fpos_t;
 
 extern FILE *const stdin;
@@ -107,5 +113,7 @@ int remove(const char *path);
 int rename(const char *oldpath, const char *newpath);
 int renameat(int olddirfd, const char *oldpath, int newdirfd,
     const char *newpath);
+
+__END_DECLS
 
 #endif

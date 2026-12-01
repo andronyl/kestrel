@@ -2,6 +2,9 @@
 #ifndef _SYS_RESOURCE_H
 #define _SYS_RESOURCE_H
 
+#include <bits/cdefs.h>
+__BEGIN_DECLS
+
 #include <sys/types.h>
 #include <bits/timeval.h>
 #include <abi/resource.h>
@@ -35,5 +38,7 @@ int setrlimit(int resource, const struct rlimit *rl);
 int getrusage(int who, struct rusage *ru);
 int getpriority(int which, id_t who);
 int setpriority(int which, id_t who, int prio);
+
+__END_DECLS
 
 #endif
