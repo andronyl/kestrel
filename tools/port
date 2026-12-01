@@ -50,7 +50,7 @@ def read_vars(name):
         die("no port named %s" % name)
     text = open(path).read()
     out = {}
-    for var in ("NAME", "VERSION", "URL", "DEPENDS", "BUILD_ONLY"):
+    for var in ("NAME", "VERSION", "URL", "SRCDIR", "DEPENDS", "BUILD_ONLY"):
         m = re.search(r'^%s=("([^"]*)"|(\S*))' % var, text, re.M)
         if m:
             out[var] = m.group(2) if m.group(2) is not None else m.group(3)
@@ -84,18 +84,22 @@ def build_order(names):
 
 
 def changed_since(name, when):
-    d = os.path.join(PORTS, name)
-    for root, _, files in os.walk(d):
-        for f in files:
-            if os.path.getmtime(os.path.join(root, f)) > when:
-                return True
+    dirs = [os.path.join(PORTS, name)]
+    srcdir = read_vars(name).get("SRCDIR")
+    if srcdir:
+        dirs.append(os.path.join(TOP, srcdir))
+    for d in dirs:
+        for root, _, files in os.walk(d):
+            for f in files:
+                if os.path.getmtime(os.path.join(root, f)) > when:
+                    return True
     return False
 
 
 def status(name):
     """'built', 'stale' (changed since built), 'new' or 'meta'."""
     v = read_vars(name)
-    if not v.get("URL"):
+    if not v.get("URL") and not v.get("SRCDIR"):
         return "meta"
     stamp = os.path.join(STAMPS, name)
     if not os.path.isfile(stamp):

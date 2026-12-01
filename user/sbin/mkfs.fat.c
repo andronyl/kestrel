@@ -3,7 +3,11 @@
  * mkfs.fat: make a FAT file system, as UEFI firmware reads its system
  * partition from.
  *
- *     mkfs.fat [-n LABEL] DEVICE
+ *     mkfs.fat [-n LABEL] [-d DIR] DEVICE
+ *
+ * -d copies the tree under DIR into the new file system, as an installer
+ * fills an EFI system partition.  Names must fit the 8.3 form (they are
+ * stored in capitals); there are no long names.
  *
  * Volumes of 512 MiB and over (and any too big for FAT16) get FAT32, the
  * type the UEFI specification asks of system partitions; smaller ones
@@ -17,7 +21,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -48,6 +54,136 @@ static void write_at(int fd, uint64_t sector, const void *buf, size_t n)
 		die(strerror(errno));
 }
 
+/* -------------------------------------------- filling it from a tree */
+
+/*
+ * The volume is empty, so files and directories take clusters in order
+ * from the first free one; the FAT is built in memory and written at the
+ * end.
+ */
+static struct {
+	int		fd, fat32;
+	unsigned	spc;		/* sectors per cluster */
+	uint64_t	data_start;	/* sector of cluster 2 */
+	uint32_t	clusters, next;
+	uint32_t	*fat;
+} vol;
+
+static uint32_t eoc(void)
+{
+	return vol.fat32 ? 0x0fffffff : 0xffff;
+}
+
+static uint64_t cluster_sector(uint32_t c)
+{
+	return vol.data_start + (uint64_t)(c - 2) * vol.spc;
+}
+
+/* A chain of n clusters (at least one); returns the first. */
+static uint32_t alloc_chain(uint32_t n)
+{
+	uint32_t first = vol.next;
+
+	if (n == 0)
+		n = 1;
+	if (vol.next + n > vol.clusters + 2)
+		die("the tree does not fit");
+	for (uint32_t i = 0; i < n; i++)
+		vol.fat[vol.next + i] = i + 1 < n ? vol.next + i + 1 : eoc();
+	vol.next += n;
+	return first;
+}
+
+/* "grub.cfg" to "GRUB    CFG"; refuses names that are not 8.3. */
+static void short_name(const char *name, uint8_t out[11])
+{
+	const char *dot = strrchr(name, '.');
+	size_t base = dot ? (size_t)(dot - name) : strlen(name);
+	size_t ext = dot ? strlen(dot + 1) : 0;
+
+	if (base == 0 || base > 8 || ext > 3)
+		die("names must be in 8.3 form");
+	memset(out, ' ', 11);
+	for (size_t i = 0; i < base; i++)
+		out[i] = name[i] >= 'a' && name[i] <= 'z' ? name[i] - 32 :
+		    name[i];
+	for (size_t i = 0; i < ext; i++)
+		out[8 + i] = dot[1 + i] >= 'a' && dot[1 + i] <= 'z' ?
+		    dot[1 + i] - 32 : dot[1 + i];
+}
+
+static void dir_entry(uint8_t *e, const uint8_t name[11], int dir,
+    uint32_t cluster, uint32_t size)
+{
+	memset(e, 0, 32);
+	memcpy(e, name, 11);
+	e[11] = dir ? 0x10 : 0x20;
+	put16(e + 20, cluster >> 16);
+	put16(e + 26, cluster & 0xffff);
+	put32(e + 28, size);
+}
+
+/*
+ * Write the directory at path, whose cluster is self (0: the FAT16 root
+ * area), into buf of size bytes, and everything under it.
+ */
+static void copy_dir(const char *path, uint32_t self, uint32_t parent,
+    uint8_t *buf, size_t size)
+{
+	size_t used = 0;
+	DIR *d = opendir(path);
+	struct dirent *de;
+
+	if (!d)
+		die(strerror(errno));
+	memset(buf, 0, size);
+	if (self) {
+		static const uint8_t dot[11] = ".          ",
+		    dotdot[11] = "..         ";
+		dir_entry(buf, dot, 1, self, 0);
+		dir_entry(buf + 32, dotdot, 1, parent, 0);
+		used = 64;
+	}
+	while ((de = readdir(d))) {
+		char sub[1024];
+		struct stat st;
+		uint8_t name[11];
+
+		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+			continue;
+		snprintf(sub, sizeof(sub), "%s/%s", path, de->d_name);
+		if (stat(sub, &st) < 0)
+			die(strerror(errno));
+		if (used + 32 > size)
+			die("a directory has too many entries");
+		short_name(de->d_name, name);
+		uint32_t bytes = vol.spc * SECTOR;
+		if (S_ISDIR(st.st_mode)) {
+			uint32_t c = alloc_chain(1);
+			uint8_t *sub_buf = malloc(bytes);
+			dir_entry(buf + used, name, 1, c, 0);
+			copy_dir(sub, c, self, sub_buf, bytes);
+			write_at(vol.fd, cluster_sector(c), sub_buf, bytes);
+			free(sub_buf);
+		} else if (S_ISREG(st.st_mode)) {
+			uint32_t n = (st.st_size + bytes - 1) / bytes;
+			uint32_t c = st.st_size ? alloc_chain(n) : 0;
+			int in = open(sub, O_RDONLY);
+			uint8_t *data = calloc(n ? n : 1, bytes);
+			if (in < 0 || read(in, data, st.st_size) != st.st_size)
+				die(strerror(errno));
+			close(in);
+			if (n)
+				write_at(vol.fd, cluster_sector(c), data,
+				    (size_t)n * bytes);
+			free(data);
+			dir_entry(buf + used, name, 0, c, st.st_size);
+		}
+		used += 32;
+	}
+	closedir(d);
+}
+
 /* Sectors per cluster for a volume of this many sectors (FAT spec). */
 static unsigned cluster_size(uint64_t sectors, int fat32)
 {
@@ -60,13 +196,15 @@ static unsigned cluster_size(uint64_t sectors, int fat32)
 
 int main(int argc, char **argv)
 {
-	const char *label = "NO NAME";
+	const char *label = "NO NAME", *tree = NULL;
 	int opt, fd, fat32;
 	uint64_t total, bytes;
 
-	while ((opt = getopt(argc, argv, "n:")) != -1) {
+	while ((opt = getopt(argc, argv, "n:d:")) != -1) {
 		if (opt == 'n')
 			label = optarg;
+		else if (opt == 'd')
+			tree = optarg;
 		else
 			goto usage;
 	}
@@ -177,11 +315,51 @@ int main(int argc, char **argv)
 	for (int i = 0; i < 2; i++)
 		write_at(fd, reserved + i * fat_sectors, fat, SECTOR);
 
-	/* A volume label entry at the start of the root directory. */
-	uint8_t dirent[32] = { 0 };
-	memcpy(dirent, name, 11);
-	dirent[11] = 0x08;
-	write_at(fd, reserved + 2 * fat_sectors, dirent, sizeof(dirent));
+	/* The root directory: a volume label entry, then the tree, if any. */
+	uint64_t root = reserved + 2 * fat_sectors;
+	size_t root_bytes = fat32 ? spc * SECTOR : root_sectors * SECTOR;
+	uint8_t *rootbuf = calloc(1, root_bytes);
+	if (tree) {
+		vol.fd = fd;
+		vol.fat32 = fat32;
+		vol.spc = spc;
+		vol.data_start = data_start;
+		vol.clusters = clusters;
+		vol.next = fat32 ? 3 : 2;
+		vol.fat = calloc(clusters + 2, sizeof(uint32_t));
+		/* Leave room for the label entry first. */
+		copy_dir(tree, fat32 ? 2 : 0, 0, rootbuf + 32, root_bytes - 32);
+	}
+	memcpy(rootbuf, name, 11);
+	rootbuf[11] = 0x08;
+	write_at(fd, fat32 ? data_start : root, rootbuf, root_bytes);
+	free(rootbuf);
+
+	if (tree) {
+		/* Both FATs, entry by entry after the first two. */
+		size_t entry = fat32 ? 4 : 2;
+		uint8_t *table = calloc(fat_sectors, SECTOR);
+		memcpy(table, fat, 3 * entry);
+		for (uint32_t c = fat32 ? 3 : 2; c < vol.next; c++) {
+			if (fat32)
+				put32(table + c * 4, vol.fat[c]);
+			else
+				put16(table + c * 2, vol.fat[c]);
+		}
+		for (int i = 0; i < 2; i++)
+			write_at(fd, reserved + i * fat_sectors, table,
+			    (size_t)fat_sectors * SECTOR);
+		if (fat32) {
+			uint8_t info[SECTOR];
+			if (pread(fd, info, SECTOR, SECTOR) == SECTOR) {
+				put32(info + 488, clusters - (vol.next - 2));
+				put32(info + 492, vol.next);
+				write_at(fd, 1, info, SECTOR);
+				write_at(fd, 7, info, SECTOR);
+			}
+		}
+		free(table);
+	}
 
 	fsync(fd);
 	close(fd);
@@ -190,6 +368,6 @@ int main(int argc, char **argv)
 	return 0;
 
 usage:
-	fprintf(stderr, "usage: mkfs.fat [-n LABEL] DEVICE\n");
+	fprintf(stderr, "usage: mkfs.fat [-n LABEL] [-d DIR] DEVICE\n");
 	return 2;
 }

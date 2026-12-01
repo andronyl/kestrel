@@ -270,15 +270,29 @@ install_staged() {
 	rm -rf "$stage"
 }
 
-# A port without a URL is a meta port: a name for a set of others.
-if [ -z "${URL:-}" ]; then
+# Kestrel's own programs that need ports to build (the installer, say)
+# keep their source in this tree: SRCDIR names it, relative to the top.
+local_source() {
+	srcroot=$work/$NAME
+	src=$srcroot/$NAME-$VERSION
+	rm -rf "$srcroot"
+	mkdir -p "$srcroot"
+	cp -R "$top/$SRCDIR" "$src"
+}
+
+# A port with neither URL nor SRCDIR is a meta port: a name for others.
+if [ -z "${URL:-}" ] && [ -z "${SRCDIR:-}" ]; then
 	msg "$NAME: $(echo $DEPENDS)"
 	exit 0
 fi
 
 msg "building $NAME $VERSION"
-fetch
-extract
+if [ -n "${SRCDIR:-}" ]; then
+	local_source
+else
+	fetch
+	extract
+fi
 cd "$src"
 build
 install_staged

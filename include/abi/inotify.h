@@ -27,6 +27,8 @@ struct __k_inotify_event {
 #define IN_DELETE_SELF		0x00000400
 #define IN_MOVE_SELF		0x00000800
 #define IN_ALL_EVENTS		0x00000fff
+#define IN_CLOSE		(IN_CLOSE_WRITE | IN_CLOSE_NOWRITE)
+#define IN_MOVE			(IN_MOVED_FROM | IN_MOVED_TO)
 
 /* Only in events read */
 #define IN_UNMOUNT		0x00002000
