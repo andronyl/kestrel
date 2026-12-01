@@ -12,6 +12,8 @@
     port check NAME...         undefined symbols and missing libraries
     port diagnose NAME         what a failed build was missing
     port new URL [NAME]        start a port from a source archive
+    port index                 record which port provides each pkg-config
+                               module (ports/PROVIDES), from the manifests
 
 A port is ports/NAME/port.sh (see ports/lib.sh).  A port is out of date
 when it was never built, or its port.sh or patches changed since.
@@ -351,6 +353,9 @@ def cmd_diagnose(args):
             owner = pc_owner(what)
             note = "port %s provides it" % owner if owner else \
                 "no port provides it"
+        if kind == "dependency" and note.startswith("port ") and \
+                note.split()[1] not in build_order([name]):
+            note += ", not in DEPENDS"
         print("%-10s %-32s %s" % (kind, what, note))
     for t in cross_tests:
         print("%-10s %-32s %s" % ("configure", t,
@@ -359,13 +364,39 @@ def cmd_diagnose(args):
 
 # ------------------------------------------------------------------- new
 
+PROVIDES = os.path.join(PORTS, "PROVIDES")
+
+
 def pc_owner(module):
+    """The port that installs module.pc: from what is built, or else from
+    ports/PROVIDES, which records it for ports not built yet."""
     for path in glob.glob(os.path.join(MANIFESTS, "*.sysroot")):
         name = os.path.basename(path)[:-len(".sysroot")]
         for f in manifest(name, "sysroot"):
             if f.endswith("/pkgconfig/%s.pc" % module):
                 return name
+    if os.path.isfile(PROVIDES):
+        for line in open(PROVIDES):
+            parts = line.split()
+            if len(parts) == 2 and parts[0] == module:
+                return parts[1]
     return None
+
+
+def cmd_index(args):
+    rows = []
+    for path in sorted(glob.glob(os.path.join(MANIFESTS, "*.sysroot"))):
+        name = os.path.basename(path)[:-len(".sysroot")]
+        for f in manifest(name, "sysroot"):
+            m = re.search(r"/pkgconfig/([^/]+)\.pc$", f)
+            if m:
+                rows.append((m.group(1), name))
+    with open(PROVIDES, "w") as out:
+        out.write("# pkg-config module, and the port that installs it.\n"
+                  "# Written by 'tools/port index'.\n")
+        for mod, name in sorted(rows):
+            out.write("%-32s %s\n" % (mod, name))
+    print("port: %d modules in ports/PROVIDES" % len(rows))
 
 
 def guess_name_version(url):
@@ -466,13 +497,13 @@ COMMANDS = {
     "build": cmd_build, "deps": cmd_deps, "rdeps": cmd_rdeps,
     "list": cmd_list, "files": cmd_files, "owner": cmd_owner,
     "sizes": cmd_sizes, "check": cmd_check, "diagnose": cmd_diagnose,
-    "new": cmd_new,
+    "new": cmd_new, "index": cmd_index,
 }
 
 if __name__ == "__main__":
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
         sys.exit(__doc__.strip())
-    if sys.argv[1] not in ("list", "sizes") and len(sys.argv) < 3:
+    if sys.argv[1] not in ("list", "sizes", "index") and len(sys.argv) < 3:
         sys.exit(__doc__.strip())
     COMMANDS[sys.argv[1]](sys.argv[2:])
