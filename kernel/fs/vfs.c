@@ -12,6 +12,8 @@
 #include <sys.h>
 #include <vfs.h>
 
+#include <abi/inotify.h>
+
 #include <abi/statvfs.h>
 
 struct inode *vfs_root;
@@ -400,8 +402,12 @@ static int create_in(struct inode *dir, const char *name, size_t len,
 	if (!dir->iops->create)
 		return -EPERM;
 	err = dir->iops->create(dir, name, len, mode, rdev, out);
-	if (!err)
+	if (!err) {
 		inode_touch(dir, false, true, true);
+		if (dir->watches)
+			inotify_event(dir, IN_CREATE |
+			    (S_ISDIR(mode) ? IN_ISDIR : 0), 0, name, len);
+	}
 	return err;
 }
 
@@ -506,6 +512,7 @@ int vfs_open(const char *path, int flags, mode_t mode, struct file **out)
 		if (err)
 			goto out;
 		inode_touch(ino, false, true, true);
+		inotify_notify(ino, IN_MODIFY);
 	}
 
 	struct file *f = file_alloc(ino, flags & ~(O_CREAT | O_EXCL |
@@ -527,6 +534,7 @@ int vfs_open(const char *path, int flags, mode_t mode, struct file **out)
 		}
 	}
 	*out = f;
+	inotify_notify(ino, IN_OPEN);
 out:
 	iput(ino);
 	return err;
@@ -582,8 +590,14 @@ int vfs_unlink(const char *path)
 	    !(err = check_sticky(dir, ino))) {
 		err = dir->iops->unlink ? dir->iops->unlink(dir, name, len) :
 		    -EPERM;
-		if (!err)
+		if (!err) {
 			inode_touch(dir, false, true, true);
+			if (dir->watches)
+				inotify_event(dir, IN_DELETE, 0, name, len);
+			inotify_notify(ino, IN_ATTRIB);	/* the link count */
+			if (ino->nlink == 0)
+				inotify_gone(ino);
+		}
 	}
 	iput(ino);
 out_dir:
@@ -624,8 +638,13 @@ int vfs_rmdir(const char *path)
 	else if (!(err = may_modify_dir(dir)) &&
 	    !(err = check_sticky(dir, ino))) {
 		err = dir->iops->rmdir(dir, name, len);
-		if (!err)
+		if (!err) {
 			inode_touch(dir, false, true, true);
+			if (dir->watches)
+				inotify_event(dir, IN_DELETE | IN_ISDIR, 0, name,
+				    len);
+			inotify_gone(ino);
+		}
 	}
 	iput(ino);
 out_dir:
@@ -664,6 +683,9 @@ int vfs_link(const char *oldpath, const char *newpath)
 		if (!err) {
 			inode_touch(dir, false, true, true);
 			inode_touch(target, false, false, true);
+			if (dir->watches)
+				inotify_event(dir, IN_CREATE, 0, name, len);
+			inotify_notify(target, IN_ATTRIB);
 		}
 	}
 	iput(dir);
@@ -696,12 +718,32 @@ int vfs_rename(const char *oldpath, const char *newpath)
 		err = -EXDEV;
 	else if (!(err = may_modify_dir(odir)) &&
 	    !(err = may_modify_dir(ndir))) {
+		/* What moves, and what it replaces, for inotify. */
+		struct inode *moved = NULL, *replaced = NULL;
+		odir->iops->lookup(odir, oname, olen, &moved);
+		ndir->iops->lookup(ndir, nname, nlen, &replaced);
 		err = odir->iops->rename ? odir->iops->rename(odir, oname,
 		    olen, ndir, nname, nlen) : -EPERM;
 		if (!err) {
 			inode_touch(odir, false, true, true);
 			inode_touch(ndir, false, true, true);
+			uint32_t cookie = inotify_cookie();
+			uint32_t isdir = moved && S_ISDIR(moved->mode) ?
+			    IN_ISDIR : 0;
+			if (odir->watches)
+				inotify_event(odir, IN_MOVED_FROM | isdir,
+				    cookie, oname, olen);
+			if (ndir->watches)
+				inotify_event(ndir, IN_MOVED_TO | isdir,
+				    cookie, nname, nlen);
+			if (moved)
+				inotify_notify(moved, IN_MOVE_SELF);
+			if (replaced && replaced != moved &&
+			    replaced->nlink == 0)
+				inotify_gone(replaced);
 		}
+		iput(moved);
+		iput(replaced);
 	}
 	iput(ndir);
 	iput(odir);
@@ -727,8 +769,11 @@ int vfs_symlink(const char *target, const char *path)
 	} else if (!(err = may_modify_dir(dir))) {
 		err = dir->iops->symlink ?
 		    dir->iops->symlink(dir, name, len, target) : -EPERM;
-		if (!err)
+		if (!err) {
 			inode_touch(dir, false, true, true);
+			if (dir->watches)
+				inotify_event(dir, IN_CREATE, 0, name, len);
+		}
 	}
 	iput(dir);
 	return err;

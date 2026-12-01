@@ -125,7 +125,10 @@
 #define SYS_futex		113
 #define SYS_pipe2		114
 #define SYS_dup3		115
+#define SYS_inotify_init1	116
+#define SYS_inotify_add_watch	117
+#define SYS_inotify_rm_watch	118
 
-#define NR_SYSCALLS		116
+#define NR_SYSCALLS		119
 
 #endif

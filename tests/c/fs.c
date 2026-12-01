@@ -3,8 +3,11 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <signal.h>
+#include <string.h>
 #include <stdlib.h>
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -319,6 +322,71 @@ static void test_devices(void)
 	close(fd);
 }
 
+/* Read events until none come; return them as "MASK:name" lines. */
+static void read_events(int in, char *out, size_t size)
+{
+	char buf[1024];
+	struct pollfd p = { in, POLLIN, 0 };
+
+	out[0] = '\0';
+	while (poll(&p, 1, 100) > 0) {
+		ssize_t n = read(in, buf, sizeof(buf));
+		for (ssize_t off = 0; off < n;) {
+			struct inotify_event *e = (void *)(buf + off);
+			size_t used = strlen(out);
+			snprintf(out + used, size - used, "%x:%s ",
+			    (unsigned)e->mask, e->len ? e->name : "");
+			off += sizeof(*e) + e->len;
+		}
+	}
+}
+
+static void test_inotify(void)
+{
+	char ev[512];
+	int in = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+
+	CHECK(in >= 0, "inotify_init1");
+	mkdir(DIR_ "/watched", 0755);
+	int wd = inotify_add_watch(in, DIR_ "/watched", IN_ALL_EVENTS);
+	CHECK(wd > 0, "inotify_add_watch");
+
+	int fd = open(DIR_ "/watched/a", O_CREAT | O_WRONLY, 0644);
+	write(fd, "x", 1);
+	close(fd);
+	rename(DIR_ "/watched/a", DIR_ "/watched/b");
+	unlink(DIR_ "/watched/b");
+	mkdir(DIR_ "/watched/sub", 0755);
+	read_events(in, ev, sizeof(ev));
+	CHECK(strcmp(ev, "100:a 40:a 80:b 200:b 40000100:sub ") == 0,
+	    "a directory watch sees create, move and delete");
+
+	int fwd = inotify_add_watch(in, DIR_ "/watched/sub", IN_DELETE_SELF);
+	rmdir(DIR_ "/watched/sub");
+	read_events(in, ev, sizeof(ev));
+	CHECK(strstr(ev, "400:") && strstr(ev, "8000:") &&
+	    strstr(ev, "40000200:sub"), "removing a watched directory");
+	(void)fwd;
+
+	fd = open(DIR_ "/watched/f", O_CREAT | O_WRONLY, 0644);
+	close(fd);
+	int f = inotify_add_watch(in, DIR_ "/watched/f",
+	    IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE);
+	read_events(in, ev, sizeof(ev));
+	fd = open(DIR_ "/watched/f", O_WRONLY);
+	write(fd, "1", 1);
+	write(fd, "2", 1);
+	close(fd);
+	chmod(DIR_ "/watched/f", 0600);
+	read_events(in, ev, sizeof(ev));
+	CHECK(strcmp(ev, "2: 8: 4: ") == 0,
+	    "a file watch: writes merged, then close and chmod");
+	CHECK(inotify_rm_watch(in, f) == 0, "inotify_rm_watch");
+	read_events(in, ev, sizeof(ev));
+	CHECK(strcmp(ev, "8000: ") == 0, "and IN_IGNORED follows");
+	close(in);
+}
+
 int main(void)
 {
 	mkdir(DIR_, 0755);
@@ -331,6 +399,7 @@ int main(void)
 	test_dirs();
 	test_permissions();
 	test_devices();
+	test_inotify();
 	system("rm -rf " DIR_);
 	return DONE();
 }

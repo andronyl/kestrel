@@ -3,6 +3,7 @@
 #include <sys.h>
 #include <vfs.h>
 
+#include <abi/inotify.h>
 #include <abi/socket.h>
 #include <abi/statvfs.h>
 
@@ -591,8 +592,10 @@ static long do_truncate(struct inode *ino, off_t len)
 	if (!S_ISREG(ino->mode) || !ino->iops || !ino->iops->truncate)
 		return -EINVAL;
 	err = ino->iops->truncate(ino, len);
-	if (!err)
+	if (!err) {
 		inode_touch(ino, false, true, true);
+		inotify_notify(ino, IN_MODIFY);
+	}
 	return err;
 }
 
@@ -637,6 +640,7 @@ static long set_mode(struct inode *ino, mode_t mode)
 		mode &= ~S_ISGID;
 	ino->mode = (ino->mode & S_IFMT) | (mode & 07777);
 	inode_touch(ino, false, false, true);
+	inotify_notify(ino, IN_ATTRIB);
 	return 0;
 }
 
@@ -684,6 +688,7 @@ static long set_owner(struct inode *ino, uid_t uid, gid_t gid)
 	if (S_ISREG(ino->mode))
 		ino->mode &= ~(S_ISUID | S_ISGID);
 	inode_touch(ino, false, false, true);
+	inotify_notify(ino, IN_ATTRIB);
 	return 0;
 }
 
@@ -743,6 +748,7 @@ static long set_times(struct inode *ino, const struct __k_timespec *utimes)
 		*dst = times[i].tv_nsec == UTIME_NOW ? now : times[i];
 	}
 	ino->ctime = now;
+	inotify_notify(ino, IN_ATTRIB);
 	return 0;
 }
 

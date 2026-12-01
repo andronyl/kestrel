@@ -111,6 +111,9 @@ long sys_utimensat(int dirfd, const char *path,
 
 long sys_pipe2(int *fds, int flags);
 long sys_dup3(int oldfd, int newfd, int flags);
+long sys_inotify_init1(int flags);
+long sys_inotify_add_watch(int fd, const char *path, uint32_t mask);
+long sys_inotify_rm_watch(int fd, int wd);
 long sys_pread(int fd, void *buf, size_t n, uint32_t lo, uint32_t hi);
 long sys_pwrite(int fd, const void *buf, size_t n, uint32_t lo, uint32_t hi);
 

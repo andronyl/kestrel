@@ -18,6 +18,7 @@ struct inode;
 struct pipe;
 struct unix_sock;
 struct proc;
+struct inotify_watch;
 
 struct inode_ops {
 	/* Directory operations.  Names are not NUL-terminated. */
@@ -92,6 +93,7 @@ struct inode {
 	struct pipe	*pipe;		/* FIFO state while open */
 	struct unix_sock *sock;		/* socket bound to this name */
 	struct file_lock *locks;	/* fcntl() record locks */
+	struct inotify_watch *watches;	/* inotify watches on us */
 
 	/* Mount points */
 	struct inode	*mounted;	/* root of the fs mounted on us */
@@ -113,6 +115,7 @@ struct file {
 #define DEV_PIPEFS	3
 #define DEV_PROCFS	4
 #define DEV_SOCKFS	5
+#define DEV_ANONFS	6	/* files with no name: inotify instances */
 
 #define MKDEV(maj, min)	(((maj) << 8) | (min))
 #define MAJOR(d)	(((d) >> 8) & 0xff)
@@ -192,6 +195,18 @@ struct inode *procfs_create_root(void);
 
 /* initrd.c */
 void initrd_unpack(const void *data, size_t size);
+
+/* inotify.c: events, from the VFS */
+void inotify_event(struct inode *ino, uint32_t mask, uint32_t cookie,
+    const char *name, size_t len);
+void inotify_gone(struct inode *ino);
+uint32_t inotify_cookie(void);
+
+static inline void inotify_notify(struct inode *ino, uint32_t mask)
+{
+	if (ino->watches)
+		inotify_event(ino, mask, 0, NULL, 0);
+}
 
 /* pipe.c */
 int pipe_create(struct file **rd, struct file **wr);

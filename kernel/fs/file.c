@@ -3,6 +3,8 @@
 #include <proc.h>
 #include <vfs.h>
 
+#include <abi/inotify.h>
+
 struct file *file_alloc(struct inode *ino, int flags)
 {
 	struct file *f = kzalloc(sizeof(*f));
@@ -22,6 +24,8 @@ struct file *file_get(struct file *f)
 	return f;
 }
 
+static bool writable(const struct file *f);
+
 void file_put(struct file *f)
 {
 	if (!f)
@@ -31,6 +35,8 @@ void file_put(struct file *f)
 		return;
 	if (f->fops && f->fops->release)
 		f->fops->release(f);
+	inotify_notify(f->inode, writable(f) ? IN_CLOSE_WRITE :
+	    IN_CLOSE_NOWRITE);
 	iput(f->inode);
 	kfree(f);
 }
@@ -57,8 +63,10 @@ static ssize_t do_read(struct file *f, void *buf, size_t n, off_t *off)
 		return -EINVAL;
 
 	ssize_t ret = f->fops->read(f, buf, n, off);
-	if (ret > 0 && S_ISREG(f->inode->mode))
+	if (ret > 0 && S_ISREG(f->inode->mode)) {
 		inode_touch(f->inode, true, false, false);
+		inotify_notify(f->inode, IN_ACCESS);
+	}
 	return ret;
 }
 
@@ -105,7 +113,10 @@ static ssize_t do_write(struct file *f, const void *buf, size_t n,
 		if ((uint64_t)*off + n > limit)
 			n = limit - *off;
 	}
-	return f->fops->write(f, buf, n, off);
+	ssize_t ret = f->fops->write(f, buf, n, off);
+	if (ret > 0)
+		inotify_notify(f->inode, IN_MODIFY);
+	return ret;
 }
 
 ssize_t file_write(struct file *f, const void *buf, size_t n)
