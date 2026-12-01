@@ -135,6 +135,24 @@ int ferror_unlocked(FILE *f);
 void clearerr_unlocked(FILE *f);
 int fileno_unlocked(FILE *f);
 
+/* Memory streams (POSIX 2008). */
+FILE *fmemopen(void *restrict buf, size_t size, const char *restrict mode);
+FILE *open_memstream(char **bufp, size_t *sizep);
+
+/* Streams on caller-supplied I/O functions (glibc). */
+typedef ssize_t cookie_read_function_t(void *cookie, char *buf, size_t n);
+typedef ssize_t cookie_write_function_t(void *cookie, const char *buf,
+    size_t n);
+typedef int cookie_seek_function_t(void *cookie, off_t *off, int whence);
+typedef int cookie_close_function_t(void *cookie);
+typedef struct {
+	cookie_read_function_t	*read;
+	cookie_write_function_t	*write;
+	cookie_seek_function_t	*seek;
+	cookie_close_function_t	*close;
+} cookie_io_functions_t;
+FILE *fopencookie(void *cookie, const char *mode, cookie_io_functions_t io);
+
 __END_DECLS
 
 #endif

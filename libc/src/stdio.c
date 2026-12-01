@@ -11,12 +11,17 @@
  * here holds it while it works on the stream, and flockfile() lets a
  * program hold it across several calls.  The *_unlocked functions are
  * the same without it.
+ *
+ * Most streams are open files.  Others (fopencookie, and fmemopen and
+ * open_memstream built on it) do their I/O through functions they are
+ * given; the helpers below choose.
  */
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +54,9 @@ struct __FILE {
 	int		nunget;
 	pid_t		pid;		/* popen() child */
 	FILE		*next;
+	bool		custom;		/* I/O through io, not fd */
+	cookie_io_functions_t io;
+	void		*cookie;
 	volatile int	lock;		/* see flockfile() */
 	struct __pthread *owner;
 	int		lockcount;
@@ -109,13 +117,55 @@ void funlockfile(FILE *f)
 	}
 }
 
+/* ----------------------------------------------- the underlying I/O */
+
+static ssize_t s_read(FILE *f, void *buf, size_t n)
+{
+	if (!f->custom)
+		return read(f->fd, buf, n);
+	if (!f->io.read) {
+		errno = EBADF;
+		return -1;
+	}
+	return f->io.read(f->cookie, buf, n);
+}
+
+static ssize_t s_write(FILE *f, const void *buf, size_t n)
+{
+	if (!f->custom)
+		return write(f->fd, buf, n);
+	if (!f->io.write) {
+		errno = EBADF;
+		return -1;
+	}
+	return f->io.write(f->cookie, buf, n);
+}
+
+static off_t s_seek(FILE *f, off_t off, int whence)
+{
+	if (!f->custom)
+		return lseek(f->fd, off, whence);
+	if (!f->io.seek) {
+		errno = ESPIPE;
+		return -1;
+	}
+	return f->io.seek(f->cookie, &off, whence) < 0 ? -1 : off;
+}
+
+static int s_close(FILE *f)
+{
+	if (!f->custom)
+		return close(f->fd);
+	return f->io.close ? f->io.close(f->cookie) : 0;
+}
+
 /* Interactive streams are line buffered (C11 7.21.3p7). */
 static void check_tty(FILE *f)
 {
 	if (f->flags & F_TTYCHECKED)
 		return;
 	f->flags |= F_TTYCHECKED;
-	if (!(f->flags & F_NBF) && isatty(f->fd))
+	if (!(f->flags & F_NBF) && !f->custom && isatty(f->fd))
 		f->flags |= F_LBF;
 }
 
@@ -136,7 +186,7 @@ static int ensure_buf(FILE *f)
 static int write_all(FILE *f, const unsigned char *p, size_t n)
 {
 	while (n) {
-		ssize_t w = write(f->fd, p, n);
+		ssize_t w = s_write(f, p, n);
 		if (w < 0) {
 			if (errno == EINTR)
 				continue;
@@ -164,7 +214,7 @@ static void drop_read(FILE *f)
 	off_t unread = (f->rend - f->rpos) + f->nunget;
 
 	if (unread)
-		lseek(f->fd, -unread, SEEK_CUR);
+		s_seek(f, -unread, SEEK_CUR);
 	f->rpos = f->rend = NULL;
 	f->nunget = 0;
 }
@@ -373,7 +423,7 @@ static ssize_t refill(FILE *f)
 		cap = 1;
 	}
 	do
-		n = read(f->fd, dst, cap);
+		n = s_read(f, dst, cap);
 	while (n < 0 && errno == EINTR);
 
 	if (n <= 0) {
@@ -598,6 +648,26 @@ FILE *fopen(const char *restrict path, const char *restrict mode)
 	return f;
 }
 
+/* A stream whose I/O is done by the given functions (glibc). */
+FILE *fopencookie(void *cookie, const char *mode, cookie_io_functions_t io)
+{
+	int sflags;
+	FILE *f;
+
+	if (parse_mode(mode, &sflags) < 0)
+		return NULL;
+	if (!(f = new_stream(-1, sflags)))
+		return NULL;
+	f->custom = true;
+	f->io = io;
+	f->cookie = cookie;
+	if (*mode == 'a' && io.seek) {
+		off_t end = 0;
+		io.seek(cookie, &end, SEEK_END);
+	}
+	return f;
+}
+
 FILE *fdopen(int fd, const char *mode)
 {
 	int sflags;
@@ -627,7 +697,7 @@ int fclose(FILE *f)
 
 	flockfile(f);
 	ret = fflush_unlocked(f);
-	if (close(f->fd) < 0)
+	if (s_close(f) < 0)
 		ret = EOF;
 	if (f->flags & F_OWNBUF)
 		free(f->buf);
@@ -807,7 +877,7 @@ static int fseeko_unlocked(FILE *f, off_t off, int whence)
 	f->rpos = f->rend = NULL;
 	f->wpos = NULL;
 	f->nunget = 0;
-	if (lseek(f->fd, off, whence) < 0)
+	if (s_seek(f, off, whence) < 0)
 		return -1;
 	f->flags &= ~F_EOF;
 	return 0;
@@ -833,7 +903,7 @@ off_t ftello(FILE *f)
 	off_t pos;
 
 	flockfile(f);
-	pos = lseek(f->fd, 0, SEEK_CUR);
+	pos = s_seek(f, 0, SEEK_CUR);
 	if (pos >= 0) {
 		if (f->rpos)
 			pos -= f->rend - f->rpos;
@@ -882,7 +952,12 @@ int fsetpos(FILE *f, const fpos_t *pos)
 int feof_unlocked(FILE *f) { return !!(f->flags & F_EOF); }
 int ferror_unlocked(FILE *f) { return !!(f->flags & F_ERR); }
 void clearerr_unlocked(FILE *f) { f->flags &= ~(F_EOF | F_ERR); }
-int fileno_unlocked(FILE *f) { return f->fd; }
+int fileno_unlocked(FILE *f)
+{
+	if (f->fd < 0)
+		errno = EBADF;
+	return f->fd;
+}
 
 /* A flag read needs no lock; clearing one does. */
 int feof(FILE *f) { return feof_unlocked(f); }
@@ -1080,4 +1155,196 @@ void setlinebuf(FILE *f)
 void setbuffer(FILE *f, char *buf, size_t size)
 {
 	setvbuf(f, buf, buf ? _IOFBF : _IONBF, size);
+}
+
+/* ----------------------------------------------------- memory streams */
+
+/*
+ * fmemopen: a stream on a buffer of fixed size.  Its contents are the
+ * first len bytes; writes past them extend it, and a NUL follows what
+ * was written when there is room.
+ */
+struct fmem {
+	char	*buf;
+	size_t	size, len, pos;
+	bool	mine;		/* allocated here, freed at fclose */
+};
+
+static ssize_t fmem_read(void *c, char *buf, size_t n)
+{
+	struct fmem *m = c;
+
+	if (m->pos >= m->len)
+		return 0;
+	if (n > m->len - m->pos)
+		n = m->len - m->pos;
+	memcpy(buf, m->buf + m->pos, n);
+	m->pos += n;
+	return n;
+}
+
+static ssize_t fmem_write(void *c, const char *buf, size_t n)
+{
+	struct fmem *m = c;
+
+	if (m->pos >= m->size) {
+		errno = ENOSPC;
+		return -1;
+	}
+	if (n > m->size - m->pos)
+		n = m->size - m->pos;
+	memcpy(m->buf + m->pos, buf, n);
+	m->pos += n;
+	if (m->pos > m->len) {
+		m->len = m->pos;
+		if (m->len < m->size)
+			m->buf[m->len] = '\0';
+	}
+	return n;
+}
+
+static int fmem_seek(void *c, off_t *off, int whence)
+{
+	struct fmem *m = c;
+	off_t base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ?
+	    (off_t)m->pos : (off_t)m->len;
+
+	if (base + *off < 0 || base + *off > (off_t)m->size) {
+		errno = EINVAL;
+		return -1;
+	}
+	m->pos = base + *off;
+	*off = m->pos;
+	return 0;
+}
+
+static int fmem_close(void *c)
+{
+	struct fmem *m = c;
+
+	if (m->mine)
+		free(m->buf);
+	free(m);
+	return 0;
+}
+
+FILE *fmemopen(void *restrict buf, size_t size, const char *restrict mode)
+{
+	cookie_io_functions_t io = { fmem_read, fmem_write, fmem_seek,
+	    fmem_close };
+	struct fmem *m;
+	FILE *f;
+
+	if (size == 0) {
+		errno = EINVAL;
+		return NULL;
+	}
+	if (!(m = calloc(1, sizeof(*m))))
+		return NULL;
+	m->buf = buf;
+	m->size = size;
+	if (!buf) {
+		if (!(m->buf = calloc(1, size))) {
+			free(m);
+			return NULL;
+		}
+		m->mine = true;
+	}
+	if (*mode == 'r')
+		m->len = size;
+	else if (*mode == 'a')
+		m->len = m->pos = strnlen(m->buf, size);
+	else
+		m->buf[0] = '\0';
+	if (!(f = fopencookie(m, mode, io))) {
+		fmem_close(m);
+		return NULL;
+	}
+	return f;
+}
+
+/*
+ * open_memstream: a write-only stream into a buffer that grows.  The
+ * stream is unbuffered, so *bufp and *sizep (the position) are current
+ * after every write, not only after fflush.
+ */
+struct memstream {
+	char	**bufp;
+	size_t	*sizep;
+	char	*buf;
+	size_t	cap, len, pos;
+};
+
+static ssize_t ms_write(void *c, const char *buf, size_t n)
+{
+	struct memstream *m = c;
+
+	if (m->pos + n + 1 > m->cap) {
+		size_t cap = m->cap * 2;
+		while (cap < m->pos + n + 1)
+			cap *= 2;
+		char *nb = realloc(m->buf, cap);
+		if (!nb)
+			return -1;
+		memset(nb + m->cap, 0, cap - m->cap);
+		m->buf = nb;
+		m->cap = cap;
+	}
+	memcpy(m->buf + m->pos, buf, n);
+	m->pos += n;
+	if (m->pos > m->len)
+		m->len = m->pos;
+	*m->bufp = m->buf;
+	*m->sizep = m->pos;
+	return n;
+}
+
+static int ms_seek(void *c, off_t *off, int whence)
+{
+	struct memstream *m = c;
+	off_t base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ?
+	    (off_t)m->pos : (off_t)m->len;
+
+	if (base + *off < 0) {
+		errno = EINVAL;
+		return -1;
+	}
+	m->pos = base + *off;
+	*off = m->pos;
+	if (m->pos + 1 > m->cap && ms_write(c, "", 0) < 0)
+		return -1;
+	*m->sizep = m->pos;
+	return 0;
+}
+
+static int ms_close(void *c)
+{
+	free(c);		/* the buffer is the caller's now */
+	return 0;
+}
+
+FILE *open_memstream(char **bufp, size_t *sizep)
+{
+	cookie_io_functions_t io = { NULL, ms_write, ms_seek, ms_close };
+	struct memstream *m = calloc(1, sizeof(*m));
+	FILE *f;
+
+	if (!m)
+		return NULL;
+	m->cap = 64;
+	if (!(m->buf = calloc(1, m->cap))) {
+		free(m);
+		return NULL;
+	}
+	m->bufp = bufp;
+	m->sizep = sizep;
+	*bufp = m->buf;
+	*sizep = 0;
+	if (!(f = fopencookie(m, "w", io))) {
+		free(m->buf);
+		free(m);
+		return NULL;
+	}
+	f->flags |= F_NBF;
+	return f;
 }

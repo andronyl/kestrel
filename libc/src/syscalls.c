@@ -643,3 +643,31 @@ int clock_nanosleep(clockid_t clk, int flags, const struct timespec *req,
 	}
 	return nanosleep(&rel, rem) < 0 ? errno : 0;
 }
+
+/* Detach from the terminal and run in the background (BSD). */
+int daemon(int nochdir, int noclose)
+{
+	switch (fork()) {
+	case -1:
+		return -1;
+	case 0:
+		break;
+	default:
+		_exit(0);
+	}
+	if (setsid() < 0)
+		return -1;
+	if (!nochdir)
+		chdir("/");
+	if (!noclose) {
+		int fd = open("/dev/null", O_RDWR);
+		if (fd < 0)
+			return -1;
+		dup2(fd, 0);
+		dup2(fd, 1);
+		dup2(fd, 2);
+		if (fd > 2)
+			close(fd);
+	}
+	return 0;
+}

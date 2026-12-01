@@ -13,3 +13,15 @@ diff -ruN src/glib/glib-unix.c ../b/src/glib/glib-unix.c
  #elif defined (__GNU__)
    /*
     * Hurd allows to open("/dev/fd/%u") to open the very same fd, but it's not
+--- a/gio/gcredentialsprivate.h
++++ b/gio/gcredentialsprivate.h
+@@ -104,7 +104,8 @@
+  */
+ #undef G_CREDENTIALS_HAS_PID
+ 
+-#ifdef __linux__
++#if defined(__linux__) || defined(__kestrel__)
++/* Kestrel has Linux's struct ucred, SO_PEERCRED and SCM_CREDENTIALS. */
+ #define G_CREDENTIALS_SUPPORTED 1
+ #define G_CREDENTIALS_USE_LINUX_UCRED 1
+ #define G_CREDENTIALS_NATIVE_TYPE G_CREDENTIALS_TYPE_LINUX_UCRED

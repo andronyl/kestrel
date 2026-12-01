@@ -203,6 +203,8 @@ int gethostname(char *name, size_t len);
 
 int getopt(int argc, char *const argv[], const char *optstring);
 
+int daemon(int nochdir, int noclose);
+
 __END_DECLS
 
 #endif

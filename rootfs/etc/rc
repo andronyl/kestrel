@@ -10,3 +10,8 @@ fi
 if [ -x /usr/bin/fc-cache ]; then
 	fc-cache &
 fi
+
+# D-Bus needs a machine ID.
+if [ -x /usr/bin/dbus-uuidgen ]; then
+	dbus-uuidgen --ensure=/etc/machine-id
+fi
