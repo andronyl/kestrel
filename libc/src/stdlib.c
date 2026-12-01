@@ -713,3 +713,14 @@ char *mkdtemp(char *tmpl)
 	}
 	return NULL;
 }
+
+/* Conversion is done in double precision and then narrowed or widened. */
+float strtof(const char *restrict s, char **restrict end)
+{
+	return (float)strtod(s, end);
+}
+
+long double strtold(const char *restrict s, char **restrict end)
+{
+	return strtod(s, end);
+}

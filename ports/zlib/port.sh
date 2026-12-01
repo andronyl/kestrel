@@ -7,7 +7,8 @@ SHA256=60dd315c07f616887caa029408308a018ace66e3d142726a97db164b3b8f69fb
 
 build() {
 	# zlib's own configure script, not autoconf.
-	CHOST=$HOST quiet configure ./configure --prefix=/usr --shared
+	CHOST=$HOST LDSHARED="$CC -shared -Wl,-soname,libz.so.1" \
+	    quiet configure ./configure --prefix=/usr --shared
 	gnu_make
 }
 

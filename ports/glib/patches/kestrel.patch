@@ -1,0 +1,15 @@
+diff -ruN src/glib/glib-unix.c ../b/src/glib/glib-unix.c
+--- a/glib/glib-unix.c	2026-06-25 13:35:18.000000000 +0000
++++ b/glib/glib-unix.c	2026-12-01 02:33:45.818337931 +0000
+@@ -996,6 +996,11 @@
+     }
+ 
+   return g_strdup (file_path);
++#elif defined (__kestrel__)
++  /* /proc/self/fd/N opens the file again but has no name to read. */
++  g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_NOSYS,
++               "g_unix_fd_query_path() not supported on Kestrel");
++  return NULL;
+ #elif defined (__GNU__)
+   /*
+    * Hurd allows to open("/dev/fd/%u") to open the very same fd, but it's not

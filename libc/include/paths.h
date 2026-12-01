@@ -12,5 +12,7 @@
 #define _PATH_TMP	"/tmp/"
 #define _PATH_VARTMP	"/tmp/"
 #define _PATH_SHELLS	"/etc/shells"
+#define _PATH_MOUNTED	"/proc/mounts"
+#define _PATH_MNTTAB	"/etc/fstab"
 
 #endif

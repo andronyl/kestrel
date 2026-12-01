@@ -73,7 +73,69 @@ struct sockaddr_in6 {
 #define IN6_IS_ADDR_SITELOCAL(a) \
 	((a)->s6_addr[0] == 0xfe && ((a)->s6_addr[1] & 0xc0) == 0xc0)
 #define IN6_IS_ADDR_MULTICAST(a)	((a)->s6_addr[0] == 0xff)
+#define IN6_IS_ADDR_MC_NODELOCAL(a) \
+	(IN6_IS_ADDR_MULTICAST(a) && ((a)->s6_addr[1] & 0xf) == 0x1)
+#define IN6_IS_ADDR_MC_LINKLOCAL(a) \
+	(IN6_IS_ADDR_MULTICAST(a) && ((a)->s6_addr[1] & 0xf) == 0x2)
+#define IN6_IS_ADDR_MC_SITELOCAL(a) \
+	(IN6_IS_ADDR_MULTICAST(a) && ((a)->s6_addr[1] & 0xf) == 0x5)
+#define IN6_IS_ADDR_MC_ORGLOCAL(a) \
+	(IN6_IS_ADDR_MULTICAST(a) && ((a)->s6_addr[1] & 0xf) == 0x8)
+#define IN6_IS_ADDR_MC_GLOBAL(a) \
+	(IN6_IS_ADDR_MULTICAST(a) && ((a)->s6_addr[1] & 0xf) == 0xe)
+#define IN6_ARE_ADDR_EQUAL(a, b) \
+	(__builtin_memcmp((a), (b), sizeof(struct in6_addr)) == 0)
+
+/* IPv4 address classes; the argument is in host byte order. */
+#define IN_CLASSA(a)		(((in_addr_t)(a) & 0x80000000) == 0)
+#define IN_CLASSB(a)		(((in_addr_t)(a) & 0xc0000000) == 0x80000000)
+#define IN_CLASSC(a)		(((in_addr_t)(a) & 0xe0000000) == 0xc0000000)
+#define IN_CLASSD(a)		(((in_addr_t)(a) & 0xf0000000) == 0xe0000000)
+#define IN_MULTICAST(a)		IN_CLASSD(a)
+#define IN_EXPERIMENTAL(a)	(((in_addr_t)(a) & 0xe0000000) == 0xe0000000)
 #define IN_LOOPBACKNET		127
+
+/* Socket options, for programs that set them (on sockets that cannot
+ * exist here: there is no network stack). */
+#define IP_TOS			1
+#define IP_TTL			2
+#define IP_MULTICAST_IF		32
+#define IP_MULTICAST_TTL	33
+#define IP_MULTICAST_LOOP	34
+#define IP_ADD_MEMBERSHIP	35
+#define IP_DROP_MEMBERSHIP	36
+#define IP_ADD_SOURCE_MEMBERSHIP 39
+#define IP_DROP_SOURCE_MEMBERSHIP 40
+#define IPV6_UNICAST_HOPS	16
+#define IPV6_MULTICAST_IF	17
+#define IPV6_MULTICAST_HOPS	18
+#define IPV6_MULTICAST_LOOP	19
+#define IPV6_JOIN_GROUP		20
+#define IPV6_LEAVE_GROUP	21
+#define IPV6_V6ONLY		26
+#define IPV6_TCLASS		67
+
+struct ip_mreq {
+	struct in_addr	imr_multiaddr;
+	struct in_addr	imr_interface;
+};
+
+struct ip_mreqn {
+	struct in_addr	imr_multiaddr;
+	struct in_addr	imr_address;
+	int		imr_ifindex;
+};
+
+struct ip_mreq_source {
+	struct in_addr	imr_multiaddr;
+	struct in_addr	imr_interface;
+	struct in_addr	imr_sourceaddr;
+};
+
+struct ipv6_mreq {
+	struct in6_addr	ipv6mr_multiaddr;
+	unsigned	ipv6mr_interface;
+};
 
 extern const struct in6_addr in6addr_any;
 extern const struct in6_addr in6addr_loopback;

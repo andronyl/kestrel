@@ -100,6 +100,11 @@ gnu_prepare() {
 	done
 }
 
+# For sources shipped without a generated configure script.
+gnu_autoreconf() {
+	quiet autoreconf autoreconf -fi
+}
+
 # ./configure for Kestrel, building shared libraries.
 gnu_configure() {
 	gnu_prepare
