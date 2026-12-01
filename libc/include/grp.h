@@ -26,6 +26,10 @@ void setgrent(void);
 void endgrent(void);
 int getgrouplist(const char *user, gid_t group, gid_t *groups, int *ngroups);
 
+/* Supplementary groups (BSD): Kestrel has none. */
+int setgroups(size_t size, const gid_t *list);
+int initgroups(const char *user, gid_t group);
+
 __END_DECLS
 
 #endif

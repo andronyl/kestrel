@@ -1,0 +1,35 @@
+The const error type of libxml2 2.12 and later, and parser.h, which
+SAX.h no longer includes.
+
+--- a/rsvg-private.h
++++ b/rsvg-private.h
+@@ -32,6 +32,7 @@
+ #include "rsvg.h"
+ 
+ #include <libxml/SAX.h>
++#include <libxml/parser.h>
+ #include <libxml/xmlmemory.h>
+ #include <pango/pango.h>
+ #include <glib.h>
+--- a/rsvg-css.c
++++ b/rsvg-css.c
+@@ -839,7 +839,7 @@
+ }
+ 
+ static void
+-rsvg_xml_noerror (void *data, xmlErrorPtr error)
++rsvg_xml_noerror (void *data, const xmlError *error)
+ {
+ }
+ 
+--- a/rsvg-base.c
++++ b/rsvg-base.c
+@@ -1197,7 +1197,7 @@
+ static void
+ rsvg_set_error (GError **error, xmlParserCtxtPtr ctxt)
+ {
+-    xmlErrorPtr xerr;
++    const xmlError *xerr;
+ 
+     xerr = xmlCtxtGetLastError (ctxt);
+     if (xerr) {

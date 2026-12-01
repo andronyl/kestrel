@@ -25,6 +25,18 @@ for arg in "$@"; do
 	-c|-S|-E|-M|-MM) mode=compile ;;
 	-nostdinc++) cxxinc=no ;;		# building libc++ itself
 	-nostdlib++) cxxlink=no ;;
+	@*)
+		# A response file (long command lines): look inside for the
+		# options that decide the mode.
+		if [ -f "${arg#@}" ]; then
+			if grep -qE '(^|[[:space:]])-(c|S|E)([[:space:]]|$)' \
+			    "${arg#@}"; then
+				mode=compile
+			elif grep -qE '(^|[[:space:]])-shared([[:space:]]|$)' \
+			    "${arg#@}"; then
+				mode=shared
+			fi
+		fi ;;
 	-shared) [ $mode = compile ] || mode=shared ;;
 	-static) static=1 ;;
 	esac
@@ -44,7 +56,7 @@ case $driver in
 	[ $cxxinc = yes ] &&
 	    cflags="$cflags -isystem $sysroot/usr/include/c++/v1"
 	[ $cxxlink = yes ] && [ -f "$sysroot/usr/lib/libc++.so" ] &&
-	    cxxlibs="-lc++ -lc++abi" ;;
+	    cxxlibs="-lc++ -lc++abi -lunwind" ;;
 esac
 cflags="$cflags -isystem $sysroot/usr/include -isystem $resource/include"
 

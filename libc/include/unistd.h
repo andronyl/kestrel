@@ -36,15 +36,58 @@ __BEGIN_DECLS
 #define STDOUT_FILENO	1
 #define STDERR_FILENO	2
 
-/* sysconf() names */
+/* sysconf() names, numbered as on Linux */
 #define _SC_ARG_MAX		0
 #define _SC_CHILD_MAX		1
 #define _SC_CLK_TCK		2
 #define _SC_NGROUPS_MAX		3
 #define _SC_OPEN_MAX		4
+#define _SC_STREAM_MAX		5
+#define _SC_TZNAME_MAX		6
+#define _SC_JOB_CONTROL		7
+#define _SC_SAVED_IDS		8
+#define _SC_TIMERS		11
+#define _SC_FSYNC		15
+#define _SC_MAPPED_FILES	16
+#define _SC_MEMORY_PROTECTION	19
+#define _SC_SEMAPHORES		21
+#define _SC_SHARED_MEMORY_OBJECTS 22
+#define _SC_VERSION		29
 #define _SC_PAGESIZE		30
 #define _SC_PAGE_SIZE		_SC_PAGESIZE
+#define _SC_SEM_NSEMS_MAX	32
+#define _SC_SEM_VALUE_MAX	33
 #define _SC_LINE_MAX		43
+#define _SC_RE_DUP_MAX		44
+#define _SC_2_VERSION		46
+#define _SC_IOV_MAX		60
+#define _SC_THREADS		67
+#define _SC_THREAD_SAFE_FUNCTIONS 68
+#define _SC_GETGR_R_SIZE_MAX	69
+#define _SC_GETPW_R_SIZE_MAX	70
+#define _SC_LOGIN_NAME_MAX	71
+#define _SC_TTY_NAME_MAX	72
+#define _SC_THREAD_DESTRUCTOR_ITERATIONS 73
+#define _SC_THREAD_KEYS_MAX	74
+#define _SC_THREAD_STACK_MIN	75
+#define _SC_THREAD_THREADS_MAX	76
+#define _SC_THREAD_ATTR_STACKADDR 77
+#define _SC_THREAD_ATTR_STACKSIZE 78
+#define _SC_THREAD_PROCESS_SHARED 82
+#define _SC_NPROCESSORS_CONF	83
+#define _SC_NPROCESSORS_ONLN	84
+#define _SC_PHYS_PAGES		85
+#define _SC_AVPHYS_PAGES	86
+#define _SC_ATEXIT_MAX		87
+#define _SC_BARRIERS		133
+#define _SC_CLOCK_SELECTION	137
+#define _SC_MONOTONIC_CLOCK	149
+#define _SC_READER_WRITER_LOCKS	153
+#define _SC_SPIN_LOCKS		154
+#define _SC_SPAWN		159
+#define _SC_TIMEOUTS		164
+#define _SC_SYMLOOP_MAX		173
+#define _SC_HOST_NAME_MAX	180
 
 /* pathconf() names */
 #define _PC_LINK_MAX		0

@@ -44,8 +44,8 @@ This needs `grub-mkrescue`, the BIOS GRUB modules and `xorriso`
 (`apt install grub-pc-bin grub-common xorriso mtools`). To run it in
 VirtualBox:
 
-1. Create a VM: type **Other**, version **Other/Unknown** (32-bit), 128 MB
-   of memory or more, and no hard disk.
+1. Create a VM: type **Other**, version **Other/Unknown** (32-bit), 512 MB
+   of memory or more (the desktop lives in memory), and no hard disk.
 2. In **System**, keep the BIOS firmware (leave **Enable EFI** off).
 3. In **Storage**, attach `kestrel.iso` to the optical drive.
 4. Start the VM. GRUB boots Kestrel after three seconds.

@@ -201,6 +201,39 @@ tidy() {
 	done
 }
 
+# Build tools that ports install, and that later builds run (found
+# through pkg-config, under the sysroot): the sysroot gets the build
+# machine's copies in place of Kestrel's, which only run on Kestrel.
+HOST_TOOLS="glib-compile-resources glib-compile-schemas glib-mkenums
+	glib-genmarshal gdbus-codegen gtk-update-icon-cache
+	gtk-encode-symbolic-svg wayland-scanner"
+
+host_tools() {
+	for t in $HOST_TOOLS; do
+		if [ -e "$sysroot/usr/bin/$t" ] && command -v "$t" >/dev/null
+		then
+			ln -sf "$(command -v "$t")" "$sysroot/usr/bin/$t"
+		fi
+	done
+}
+
+# Data caches whose format is the same on every machine are built here,
+# with the build machine's tools: GSettings schemas, MIME types and icon
+# theme caches.
+refresh_caches() {
+	for root in "$sysroot" "$destdir"; do
+		d=$root/usr/share/glib-2.0/schemas
+		if [ -d "$d" ]; then
+			quiet compile-schemas glib-compile-schemas "$d"
+		fi
+		for theme in "$root"/usr/share/icons/*/; do
+			if [ -f "$theme/index.theme" ]; then
+				quiet icon-cache gtk-update-icon-cache -qf "$theme"
+			fi
+		done
+	done
+}
+
 . "$portdir/port.sh"
 
 msg "building $NAME $VERSION"
@@ -210,6 +243,8 @@ cd "$src"
 build
 mkdir -p "$destdir"
 install
+host_tools
+refresh_caches
 # Record what is installed in the image (fastfetch counts these).  Ports
 # that only provide files for building others set BUILD_ONLY=yes.
 if [ "${BUILD_ONLY:-no}" != yes ]; then

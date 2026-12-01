@@ -195,7 +195,7 @@ $(B)/initrd.tar: $(UPROGS) $(TPROGS) $(ROOTFS) $(TSCRIPTS) $(B)/libc.so \
 
 all: $(B)/kernel.elf $(B)/initrd.tar
 
-QEMUFLAGS := -kernel $(B)/kernel.elf -initrd $(B)/initrd.tar -m 128M \
+QEMUFLAGS := -kernel $(B)/kernel.elf -initrd $(B)/initrd.tar -m 512M \
 	     -no-reboot
 
 # A BIOS-bootable CD image with GRUB as the boot loader.  Needs
@@ -210,7 +210,7 @@ $(B)/kestrel.iso: $(B)/kernel.elf $(B)/initrd.tar boot/grub.cfg
 iso: $(B)/kestrel.iso
 
 run-iso: $(B)/kestrel.iso
-	$(QEMU) -cdrom $< -m 128M -serial stdio -no-reboot
+	$(QEMU) -cdrom $< -m 512M -serial stdio -no-reboot
 
 run: all
 	$(QEMU) $(QEMUFLAGS) -nographic

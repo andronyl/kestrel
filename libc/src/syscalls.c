@@ -2,12 +2,16 @@
 /* Thin wrappers around system calls. */
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
+#include <limits.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -147,10 +151,34 @@ gid_t getegid(void) { return __syscall0(SYS_getegid); }
 int setuid(uid_t uid) { return __SC1(setuid, uid); }
 int setgid(gid_t gid) { return __SC1(setgid, gid); }
 
+/*
+ * Processes have no supplementary groups (NGROUPS_MAX is 0): the list is
+ * always empty, and the only list that can be set is the empty one.
+ */
 int getgroups(int size, gid_t list[])
 {
 	(void)size, (void)list;
 	return 0;
+}
+
+int setgroups(size_t size, const gid_t *list)
+{
+	(void)list;
+	if (geteuid() != 0) {
+		errno = EPERM;
+		return -1;
+	}
+	if (size > 0) {
+		errno = EINVAL;
+		return -1;
+	}
+	return 0;
+}
+
+int initgroups(const char *user, gid_t group)
+{
+	(void)user, (void)group;
+	return setgroups(0, NULL);
 }
 
 int chdir(const char *path) { return __SC1(chdir, path); }
@@ -430,16 +458,88 @@ void *sbrk(intptr_t increment)
 	return (void *)old;
 }
 
+/* Memory, in pages, from the kernel's statistics in /proc/meminfo. */
+static long meminfo_pages(const char *field)
+{
+	char buf[512], *p;
+	int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
+	ssize_t n;
+
+	if (fd < 0)
+		return -1;
+	n = read(fd, buf, sizeof(buf) - 1);
+	close(fd);
+	if (n <= 0)
+		return -1;
+	buf[n] = '\0';
+	if (!(p = strstr(buf, field)))
+		return -1;
+	return strtol(p + strlen(field), NULL, 10) / 4;	/* kB to pages */
+}
+
+/*
+ * The options this system supports report their version (or 1); the
+ * limits are those in <limits.h> and <pthread.h>.  Unknown names, and
+ * options it does not support, give -1 (only the former set errno).
+ */
 long sysconf(int name)
 {
 	switch (name) {
 	case _SC_ARG_MAX:	return 131072;
-	case _SC_CHILD_MAX:	return 64;
+	case _SC_CHILD_MAX:	return CHILD_MAX;
 	case _SC_CLK_TCK:	return __K_CLK_TCK;
-	case _SC_NGROUPS_MAX:	return 0;
-	case _SC_OPEN_MAX:	return 64;
+	case _SC_NGROUPS_MAX:	return NGROUPS_MAX;
+	case _SC_OPEN_MAX:	return OPEN_MAX;
+	case _SC_STREAM_MAX:	return OPEN_MAX;
+	case _SC_TZNAME_MAX:	return 6;
 	case _SC_PAGESIZE:	return 4096;
 	case _SC_LINE_MAX:	return 2048;
+	case _SC_RE_DUP_MAX:	return 255;
+	case _SC_IOV_MAX:	return IOV_MAX;
+	case _SC_SEM_NSEMS_MAX:	return -1;	/* no fixed limit */
+	case _SC_SEM_VALUE_MAX:	return INT_MAX;
+	case _SC_GETGR_R_SIZE_MAX:
+	case _SC_GETPW_R_SIZE_MAX:
+		return 1024;
+	case _SC_LOGIN_NAME_MAX: return LOGIN_NAME_MAX;
+	case _SC_TTY_NAME_MAX:	return TTY_NAME_MAX;
+	case _SC_HOST_NAME_MAX:	return HOST_NAME_MAX;
+	case _SC_SYMLOOP_MAX:	return SYMLOOP_MAX;
+	case _SC_ATEXIT_MAX:	return 32;
+	case _SC_THREAD_DESTRUCTOR_ITERATIONS: return 4;
+	case _SC_THREAD_KEYS_MAX: return PTHREAD_KEYS_MAX;
+	case _SC_THREAD_STACK_MIN: return PTHREAD_STACK_MIN;
+	case _SC_THREAD_THREADS_MAX: return -1;
+	case _SC_NPROCESSORS_CONF:
+	case _SC_NPROCESSORS_ONLN:
+		return 1;
+	case _SC_PHYS_PAGES:	return meminfo_pages("MemTotal:");
+	case _SC_AVPHYS_PAGES:	return meminfo_pages("MemFree:");
+
+	case _SC_JOB_CONTROL:
+	case _SC_SAVED_IDS:
+		return 1;
+	case _SC_TIMERS:	return -1;
+	case _SC_FSYNC:
+	case _SC_MAPPED_FILES:
+	case _SC_MEMORY_PROTECTION:
+	case _SC_SEMAPHORES:
+	case _SC_SHARED_MEMORY_OBJECTS:
+	case _SC_VERSION:
+	case _SC_2_VERSION:
+	case _SC_THREADS:
+	case _SC_THREAD_SAFE_FUNCTIONS:
+	case _SC_THREAD_ATTR_STACKADDR:
+	case _SC_THREAD_ATTR_STACKSIZE:
+	case _SC_THREAD_PROCESS_SHARED:
+	case _SC_BARRIERS:
+	case _SC_CLOCK_SELECTION:
+	case _SC_MONOTONIC_CLOCK:
+	case _SC_READER_WRITER_LOCKS:
+	case _SC_SPIN_LOCKS:
+	case _SC_SPAWN:
+	case _SC_TIMEOUTS:
+		return 200809L;
 	default:
 		errno = EINVAL;
 		return -1;

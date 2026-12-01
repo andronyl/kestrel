@@ -1,3 +1,12 @@
 # Run once by init at boot, before the console shell starts.
 mkdir -p /tmp /root /home
 chmod 1777 /tmp
+
+# Caches of what plug-ins are installed, which only Kestrel's own tools
+# can build: the image loaders GTK uses, and the fonts.
+if [ -x /usr/bin/gdk-pixbuf-query-loaders ]; then
+	gdk-pixbuf-query-loaders --update-cache
+fi
+if [ -x /usr/bin/fc-cache ]; then
+	fc-cache &
+fi
