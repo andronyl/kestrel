@@ -21,6 +21,7 @@ struct proc;
  */
 #define KERNEL_BASE	0xC0000000u
 #define PHYS_MAP_MAX	0x38000000u	/* 896 MiB of RAM directly mapped */
+#define MMIO_BASE	0xF8000000u	/* device registers: ioremap() */
 
 #define USER_BASE	0x00001000u
 #define USER_TOP	KERNEL_BASE
@@ -35,6 +36,8 @@ struct proc;
 #define PTE_P		0x001	/* present */
 #define PTE_W		0x002	/* writable */
 #define PTE_U		0x004	/* user accessible */
+#define PTE_PWT		0x008	/* write-through */
+#define PTE_PCD		0x010	/* cache disabled */
 #define PTE_PS		0x080	/* 4 MiB page (PDE only) */
 #define PTE_COW		0x200	/* software: shared copy-on-write */
 #define PTE_SHARED	0x400	/* software: MAP_SHARED, never copied */
@@ -140,5 +143,8 @@ int copy_to_user(void *udst, const void *src, size_t n);
 long strncpy_from_user(char *dst, const char *usrc, size_t max);
 long strnlen_user(const char *usrc, size_t max);
 char *user_strdup(const char *usrc, size_t max);
+
+/* Map device registers into the kernel, uncached.  Boot time only. */
+void *ioremap(uintptr_t pa, size_t len);
 
 #endif

@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause
+"""Boot Kestrel in QEMU and drive it: type commands at the console, send
+keys and mouse clicks to the graphical screen, take screenshots.
+
+    tools/vm [options] STEP...
+
+Each STEP is one of:
+    COMMAND          typed at the shell; waits for the prompt to return
+                     (unless it ends in &)
+    @sleep:SECONDS   let the system run
+    @shot:FILE       save the screen as FILE (.png)
+    @type:TEXT       type TEXT on the keyboard (into the focused window)
+    @key:KEYS        press keys, QEMU names joined by '-' (ctrl-alt-t, ret)
+    @click:X,Y       move the pointer to X,Y and click the left button
+    @mon:COMMAND     a QEMU monitor command
+
+Options:
+    -m SIZE          memory (default 1024M)
+    -o FILE          save the serial console here (default build/vm.log)
+    -q ARG           an extra QEMU argument, as many times as needed
+                     (-q -drive -q file=disk.img,format=raw)
+    --iso            boot build/kestrel.iso instead of the kernel directly
+    -t SECONDS       how long a command may take (default 120)
+
+The console output is printed when the run ends.
+"""
+import os
+import socket
+import sys
+import tempfile
+import time
+
+TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(TOP, "tools"))
+from systest import Console  # noqa: E402
+
+PROMPT = r"root@kestrel:[^\n]*# "
+
+
+class Monitor:
+    def __init__(self, path):
+        for _ in range(50):
+            try:
+                self.sock = socket.socket(socket.AF_UNIX)
+                self.sock.connect(path)
+                break
+            except OSError:
+                time.sleep(0.1)
+        self.sock.settimeout(0.5)
+        self.drain()
+
+    def drain(self):
+        out = b""
+        try:
+            while True:
+                data = self.sock.recv(65536)
+                if not data:
+                    break
+                out += data
+        except OSError:
+            pass
+        return out.decode("latin-1")
+
+    def cmd(self, line):
+        self.sock.sendall((line + "\n").encode())
+        time.sleep(0.3)
+        return self.drain()
+
+
+# QEMU key names for the characters @type can send.
+KEYS = {" ": "spc", "\n": "ret", "-": "minus", "=": "equal", ".": "dot",
+        "/": "slash", ",": "comma", ";": "semicolon", "'": "apostrophe",
+        "\\": "backslash", "[": "bracket_left", "]": "bracket_right",
+        "`": "grave_accent", "\t": "tab"}
+SHIFTED = {"_": "minus", "+": "equal", ">": "dot", "?": "slash",
+           "<": "comma", ":": "semicolon", '"': "apostrophe", "|": "backslash",
+           "{": "bracket_left", "}": "bracket_right", "~": "grave_accent",
+           "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6",
+           "&": "7", "*": "8", "(": "9", ")": "0"}
+
+
+def type_text(mon, text):
+    for ch in text:
+        if ch.isalnum():
+            name = ("shift-" + ch.lower()) if ch.isupper() else ch
+        elif ch in KEYS:
+            name = KEYS[ch]
+        elif ch in SHIFTED:
+            name = "shift-" + SHIFTED[ch]
+        else:
+            continue
+        mon.cmd("sendkey " + name)
+
+
+def main(argv):
+    mem, logpath, extra, iso, timeout = "1024M", None, [], False, 120
+    steps = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "-m":
+            mem = argv[i + 1]
+            i += 2
+        elif a == "-o":
+            logpath = argv[i + 1]
+            i += 2
+        elif a == "-q":
+            extra.append(argv[i + 1])
+            i += 2
+        elif a == "-t":
+            timeout = float(argv[i + 1])
+            i += 2
+        elif a == "--iso":
+            iso = True
+            i += 1
+        elif a in ("-h", "--help"):
+            sys.exit(__doc__.strip())
+        else:
+            steps.append(a)
+            i += 1
+
+    tmp = tempfile.mkdtemp(prefix="kestrel-vm-")
+    sock = os.path.join(tmp, "monitor")
+    boot = ["-cdrom", os.path.join(TOP, "build", "kestrel.iso")] if iso else \
+        ["-kernel", os.path.join(TOP, "build", "kernel.elf"),
+         "-initrd", os.path.join(TOP, "build", "initrd.tar")]
+    cmd = ["qemu-system-i386"] + boot + [
+        "-m", mem, "-display", "none", "-vga", "std", "-serial", "stdio",
+        "-no-reboot", "-monitor", "unix:%s,server,nowait" % sock] + extra
+    logpath = logpath or os.path.join(TOP, "build", "vm.log")
+    log = open(logpath, "w")
+    con = Console(cmd, log)
+    try:
+        con.expect(PROMPT, timeout=120)
+        mon = Monitor(sock)
+        for s in steps:
+            if s.startswith("@sleep:"):
+                try:
+                    con.expect("\x00NEVER", timeout=float(s[7:]))
+                except TimeoutError:
+                    pass
+            elif s.startswith("@shot:"):
+                out = s[6:]
+                ppm = os.path.join(tmp, "screen.ppm")
+                mon.cmd("screendump " + ppm)
+                time.sleep(0.5)
+                try:
+                    from PIL import Image
+                    Image.open(ppm).save(out)
+                except ImportError:
+                    os.replace(ppm, out[:-4] + ".ppm")
+            elif s.startswith("@type:"):
+                type_text(mon, s[6:])
+            elif s.startswith("@key:"):
+                mon.cmd("sendkey " + s[5:])
+            elif s.startswith("@click:"):
+                x, y = (int(v) for v in s[7:].split(","))
+                # Relative motion: first into the corner, then out to X,Y.
+                for _ in range(20):
+                    mon.cmd("mouse_move -200 -200")
+                for dx, dy in ((x, y),):
+                    while dx or dy:
+                        sx, sy = max(-100, min(100, dx)), max(-100, min(100, dy))
+                        mon.cmd("mouse_move %d %d" % (sx, sy))
+                        dx -= sx
+                        dy -= sy
+                mon.cmd("mouse_button 1")
+                mon.cmd("mouse_button 0")
+            elif s.startswith("@mon:"):
+                print(mon.cmd(s[5:]), end="")
+            else:
+                con.buf = ""
+                con.send(s + "\r")
+                if not s.rstrip().endswith("&"):
+                    try:
+                        con.expect(PROMPT, timeout=timeout)
+                    except TimeoutError:
+                        print("vm: timed out: " + s)
+        try:
+            con.expect("\x00NEVER", timeout=1)
+        except TimeoutError:
+            pass
+    finally:
+        con.close()
+        log.close()
+    sys.stdout.write(open(logpath, errors="replace").read())
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

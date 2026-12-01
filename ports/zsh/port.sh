@@ -3,6 +3,7 @@ NAME=zsh
 VERSION=5.9
 URL=https://deb.debian.org/debian/pool/main/z/zsh/zsh_5.9.orig.tar.xz
 SHA256=9b8d1ecedd5b5e81fbf1918e876752a7dd948e05c1a0dba10ab863842d45acd5
+DEPENDS=""
 
 build() {
 	# zsh uses the terminfo calls only together with a full curses

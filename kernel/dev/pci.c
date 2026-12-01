@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /*
  * PCI configuration space through I/O ports 0xcf8/0xcfc ("mechanism 1"),
- * which every PC chipset since the mid-1990s provides.  Enough to find a
- * device and read its base address registers.
+ * which every PC chipset since the mid-1990s provides: finding devices
+ * by ID or class, their base address registers, and turning them on.
  */
 #include <pci.h>
 #include <x86.h>
@@ -33,8 +33,25 @@ void pci_write(const struct pci_dev *d, uint8_t reg, uint32_t val)
 	outl(CONFIG_DATA, val);
 }
 
-/* Brute force over every bus, slot and function: fast enough at boot. */
-bool pci_find(uint16_t vendor, uint16_t device, struct pci_dev *out)
+static void fill(struct pci_dev *d, uint8_t bus, uint8_t slot, uint8_t func,
+    uint32_t id)
+{
+	uint32_t class = read_at(bus, slot, func, 8);
+
+	*d = (struct pci_dev){
+		.bus = bus, .slot = slot, .func = func,
+		.vendor = id & 0xffff, .device = id >> 16,
+		.class = class >> 24, .subclass = (class >> 16) & 0xff,
+		.progif = (class >> 8) & 0xff,
+		.irq = read_at(bus, slot, func, 0x3c) & 0xff,
+	};
+}
+
+/*
+ * Brute force over every bus, slot and function: fast enough at boot.
+ * Functions 1-7 are only looked at in multifunction devices.
+ */
+void pci_foreach(void (*fn)(const struct pci_dev *d, void *arg), void *arg)
 {
 	for (unsigned bus = 0; bus < 256; bus++) {
 		for (unsigned slot = 0; slot < 32; slot++) {
@@ -45,20 +62,89 @@ bool pci_find(uint16_t vendor, uint16_t device, struct pci_dev *out)
 						break;	/* no device in slot */
 					continue;
 				}
-				if ((id & 0xffff) != vendor || id >> 16 != device)
-					continue;
-				uint32_t class = read_at(bus, slot, func, 8);
-				*out = (struct pci_dev){
-					.bus = bus, .slot = slot, .func = func,
-					.vendor = vendor, .device = device,
-					.class = class >> 24,
-					.subclass = (class >> 16) & 0xff,
-				};
-				return true;
+				struct pci_dev d;
+				fill(&d, bus, slot, func, id);
+				fn(&d, arg);
+				if (func == 0 &&
+				    !(read_at(bus, slot, 0, 0x0c) & 0x800000))
+					break;	/* single function */
 			}
 		}
 	}
-	return false;
+}
+
+struct search {
+	uint16_t	vendor, device;
+	int		class, subclass, progif;
+	int		n;
+	bool		found;
+	struct pci_dev	*out;
+};
+
+static void match(const struct pci_dev *d, void *arg)
+{
+	struct search *s = arg;
+
+	if (s->found)
+		return;
+	if (s->class >= 0) {
+		if (d->class != s->class || d->subclass != s->subclass ||
+		    (s->progif >= 0 && d->progif != s->progif))
+			return;
+	} else if (d->vendor != s->vendor || d->device != s->device) {
+		return;
+	}
+	if (s->n-- == 0) {
+		*s->out = *d;
+		s->found = true;
+	}
+}
+
+bool pci_find(uint16_t vendor, uint16_t device, struct pci_dev *out)
+{
+	struct search s = { vendor, device, -1, -1, -1, 0, false, out };
+
+	pci_foreach(match, &s);
+	return s.found;
+}
+
+bool pci_find_class(uint8_t class, uint8_t subclass, uint8_t progif, int n,
+    struct pci_dev *out)
+{
+	struct search s = { 0, 0, class, subclass,
+	    progif == 0xff ? -1 : progif, n, false, out };
+
+	pci_foreach(match, &s);
+	return s.found;
+}
+
+void pci_enable(const struct pci_dev *d)
+{
+	uint32_t cmd = pci_read(d, 0x04);
+
+	/* I/O space, memory space, bus master; interrupts left as they are. */
+	pci_write(d, 0x04, (cmd & 0xffff) | 0x7);
+}
+
+uint16_t pci_iobar(const struct pci_dev *d, int n)
+{
+	uint32_t bar = pci_read(d, 0x10 + 4 * n);
+
+	return (bar & 1) ? bar & 0xfffc : 0;
+}
+
+/* Size a BAR by writing all ones and reading back the mask. */
+size_t pci_bar_size(const struct pci_dev *d, int n)
+{
+	uint8_t reg = 0x10 + 4 * n;
+	uint32_t old = pci_read(d, reg);
+
+	pci_write(d, reg, 0xffffffff);
+	uint32_t mask = pci_read(d, reg) & ((old & 1) ? ~0x3u : ~0xfu);
+	pci_write(d, reg, old);
+	if (old & 1)
+		mask |= 0xffff0000;
+	return mask ? ~mask + 1 : 0;
 }
 
 /* The address of a memory BAR (I/O BARs are not wanted here). */

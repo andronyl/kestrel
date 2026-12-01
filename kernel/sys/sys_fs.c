@@ -344,6 +344,7 @@ long sys_mknod(const char *upath, mode_t mode, dev_t dev)
 		mode |= S_IFREG;
 		break;
 	case S_IFCHR:
+	case S_IFBLK:
 		if (current->cred.euid != 0)
 			return -EPERM;
 		break;

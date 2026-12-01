@@ -4,6 +4,7 @@ NAME=yyjson
 VERSION=0.12.0
 URL=https://deb.debian.org/debian/pool/main/y/yyjson/yyjson_0.12.0+ds.orig.tar.xz
 SHA256=40828f17feddccf475c164d1aa913476656b4263ab9896392106e4517d5b69dc
+DEPENDS=""
 BUILD_ONLY=yes
 
 build() {

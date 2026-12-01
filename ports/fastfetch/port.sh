@@ -6,6 +6,7 @@ NAME=fastfetch
 VERSION=2.71.0
 URL=https://deb.debian.org/debian/pool/main/f/fastfetch/fastfetch_2.71.0+dfsg.orig.tar.xz
 SHA256=d26ab3a63c54c0e3cafc0e157513180a3ab307b2e7f10fdf4b3446c64cd69406
+DEPENDS="yyjson"
 
 build() {
 	cmake -S . -B out -G Ninja -DCMAKE_TOOLCHAIN_FILE="$CMAKE_TOOLCHAIN" \

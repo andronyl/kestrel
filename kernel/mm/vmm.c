@@ -35,6 +35,35 @@ void vmm_init(void)
 	write_cr3(V2P(kpgdir));
 }
 
+/*
+ * Device registers live above the directly mapped RAM, in 4 MiB uncached
+ * pages from MMIO_BASE up.  Drivers map them while the kernel starts, so
+ * every address space, made later from kpgdir, has them.
+ */
+void *ioremap(uintptr_t pa, size_t len)
+{
+	static uintptr_t next = MMIO_BASE;
+	uintptr_t base = pa & ~(LARGE_PAGE - 1);
+	uintptr_t end = ALIGN_UP(pa + len, LARGE_PAGE);
+
+	/* Already mapped (two devices in one 4 MiB region)? */
+	for (uintptr_t va = MMIO_BASE; va < next; va += LARGE_PAGE) {
+		if ((kpgdir[PDX(va)] & ~(LARGE_PAGE - 1)) == base &&
+		    end - base <= LARGE_PAGE)
+			return (void *)(va + (pa - base));
+	}
+	if (next + (end - base) > 0xFFC00000u || next + (end - base) < next) {
+		printk("ioremap: no room for %08x\n", (unsigned)pa);
+		return NULL;
+	}
+	uintptr_t va = next;
+	for (uintptr_t p = base; p < end; p += LARGE_PAGE, next += LARGE_PAGE)
+		kpgdir[PDX(next)] = p | PTE_PS | PTE_PCD | PTE_PWT | PTE_W |
+		    PTE_P;
+	write_cr3(V2P(kpgdir));
+	return (void *)(va + (pa - base));
+}
+
 static uintptr_t alloc_zeroed(void)
 {
 	uintptr_t pa = pmm_alloc();

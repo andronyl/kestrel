@@ -11,6 +11,7 @@ $llvm/libcxx-$VERSION.src.tar.xz b736109650ffc750dbdc506483347b3713ded9d0300f484
 $llvm/libcxxabi-$VERSION.src.tar.xz 4d25125109e3febe1393e9e30f93153333d82b48ce7bed637bd2daf52bf40172
 $llvm/libunwind-$VERSION.src.tar.xz 10e650f436bc416674f01b5e01177405886f4d0f0b2568c6808044eacad52ea0
 $llvm/llvm-$VERSION.src.tar.xz 96f833c6ad99a3e8e1d9aca5f439b8fd2c7efdcf83b664e0af1c0712c5315910"
+DEPENDS=""
 
 build() {
 	# The runtimes build finds its siblings by their plain names.

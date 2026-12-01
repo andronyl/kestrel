@@ -4,6 +4,7 @@ NAME=dbus
 VERSION=1.16.4
 URL=https://deb.debian.org/debian/pool/main/d/dbus/dbus_1.16.4.orig.tar.xz
 SHA256=d08b05526c2cb7966a5fb79210d6112b1aca3d135f315c1b302e14b4b0297dac
+DEPENDS="expat libx11"
 
 build() {
 	meson_build -Dapparmor=disabled -Dselinux=disabled -Dlibaudit=disabled \

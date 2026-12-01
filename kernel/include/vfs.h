@@ -189,6 +189,10 @@ struct inode *tmpfs_anon_file(off_t size);
 /* devfs.c */
 struct inode *devfs_create_root(void);
 const struct file_ops *chrdev_fops(dev_t rdev);
+const struct file_ops *blkdev_fops(dev_t rdev);
+void devfs_add(const char *name, mode_t mode, dev_t rdev,
+    const struct file_ops *fops, void *priv);
+void devfs_remove(const char *name);
 
 /* procfs.c */
 struct inode *procfs_create_root(void);

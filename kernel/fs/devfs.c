@@ -165,6 +165,14 @@ static struct chrdev devices[] = {
 	{ "mouse",   MKDEV(10, 2), 0660, &mouse_fops,  NULL },
 };
 
+/* Nodes drivers add as they find devices (disks and partitions). */
+struct devnode {
+	char		name[16];
+	struct inode	*inode;
+	struct devnode	*next;
+};
+static struct devnode *dynamic;
+
 static struct inode *devfs_root;
 /* Symbolic links into /proc/self/fd. */
 static const struct {
@@ -201,6 +209,48 @@ const struct file_ops *chrdev_fops(dev_t rdev)
 	return NULL;
 }
 
+extern const struct file_ops blk_fops;
+
+/* The operations for a block device node made with mknod(). */
+const struct file_ops *blkdev_fops(dev_t rdev)
+{
+	return MAJOR(rdev) == 8 ? &blk_fops : NULL;
+}
+
+void devfs_add(const char *name, mode_t mode, dev_t rdev,
+    const struct file_ops *fops, void *priv)
+{
+	struct devnode *n = kzalloc(sizeof(*n)), **pp;
+
+	if (!n || !(n->inode = inode_alloc(DEV_DEVFS, mode))) {
+		kfree(n);
+		return;
+	}
+	strlcpy(n->name, name, sizeof(n->name));
+	n->inode->rdev = rdev;
+	n->inode->fops = fops;
+	n->inode->priv = priv;
+	n->inode->nlink = 1;
+	for (pp = &dynamic; *pp; pp = &(*pp)->next)
+		;
+	*pp = n;
+}
+
+void devfs_remove(const char *name)
+{
+	for (struct devnode **pp = &dynamic, *n; (n = *pp); pp = &n->next) {
+		if (strcmp(n->name, name) != 0)
+			continue;
+		*pp = n->next;
+		/* Whoever still holds the inode finds no device behind it. */
+		n->inode->priv = NULL;
+		n->inode->nlink = 0;
+		iput(n->inode);
+		kfree(n);
+		return;
+	}
+}
+
 static int devfs_lookup(struct inode *dir, const char *name, size_t len,
     struct inode **out)
 {
@@ -235,6 +285,12 @@ static int devfs_lookup(struct inode *dir, const char *name, size_t len,
 		if (strlen(devices[i].name) == len &&
 		    memcmp(devices[i].name, name, len) == 0) {
 			*out = iget(devices[i].inode);
+			return 0;
+		}
+	}
+	for (struct devnode *n = dynamic; n; n = n->next) {
+		if (strlen(n->name) == len && memcmp(n->name, name, len) == 0) {
+			*out = iget(n->inode);
 			return 0;
 		}
 	}
@@ -297,7 +353,16 @@ static ssize_t devfs_readdir(struct file *f, void *buf, size_t len)
 			ino = shm_dir->ino;
 			type = DT_DIR;
 		} else {
-			break;
+			size_t i = pos - 2 - ARRAY_SIZE(devices) -
+			    ARRAY_SIZE(links) - 2;
+			struct devnode *n = dynamic;
+			while (n && i--)
+				n = n->next;
+			if (!n)
+				break;
+			name = n->name;
+			ino = n->inode->ino;
+			type = S_ISBLK(n->inode->mode) ? DT_BLK : DT_CHR;
 		}
 
 		size_t namelen = strlen(name);

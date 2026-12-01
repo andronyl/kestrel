@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause
+"""Build and look after Kestrel's ports.
+
+    port build [-f] NAME...    build ports, after what they depend on
+    port deps NAME             what NAME needs, in build order
+    port rdeps NAME            the ports that need NAME
+    port list                  every port, its version and whether built
+    port files NAME            the files NAME installed in the image
+    port owner PATH            the port that installed PATH
+    port sizes                 what each port adds to the image
+    port check NAME...         undefined symbols and missing libraries
+    port diagnose NAME         what a failed build was missing
+    port new URL [NAME]        start a port from a source archive
+
+A port is ports/NAME/port.sh (see ports/lib.sh).  A port is out of date
+when it was never built, or its port.sh or patches changed since.
+"""
+import glob
+import hashlib
+import os
+import re
+import signal
+import subprocess
+import sys
+import urllib.request
+
+TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORTS = os.path.join(TOP, "ports")
+WORK = os.path.join(TOP, "build", "ports")
+SYSROOT = os.path.join(TOP, "build", "sysroot")
+IMAGE = os.path.join(TOP, "build", "ports-root")
+MANIFESTS = os.path.join(WORK, "manifests")
+STAMPS = os.path.join(WORK, "stamps")
+DISTFILES = os.path.join(WORK, "distfiles")
+
+
+def die(msg):
+    sys.exit("port: " + msg)
+
+
+# ------------------------------------------------------------ port files
+
+def read_vars(name):
+    """NAME, VERSION, URL and DEPENDS, as the shell would set them."""
+    path = os.path.join(PORTS, name, "port.sh")
+    if not os.path.isfile(path):
+        die("no port named %s" % name)
+    text = open(path).read()
+    out = {}
+    for var in ("NAME", "VERSION", "URL", "DEPENDS", "BUILD_ONLY"):
+        m = re.search(r'^%s=("([^"]*)"|(\S*))' % var, text, re.M)
+        if m:
+            out[var] = m.group(2) if m.group(2) is not None else m.group(3)
+    out["deps"] = out.get("DEPENDS", "").split()
+    return out
+
+
+def all_ports():
+    return sorted(d for d in os.listdir(PORTS)
+                  if os.path.isfile(os.path.join(PORTS, d, "port.sh")))
+
+
+def build_order(names):
+    """Depth-first, so that each port comes after what it depends on."""
+    order, state = [], {}
+
+    def visit(n, path):
+        if state.get(n) == "done":
+            return
+        if state.get(n) == "active":
+            die("dependency cycle: " + " -> ".join(path + [n]))
+        state[n] = "active"
+        for d in read_vars(n)["deps"]:
+            visit(d, path + [n])
+        state[n] = "done"
+        order.append(n)
+
+    for n in names:
+        visit(n, [])
+    return order
+
+
+def changed_since(name, when):
+    d = os.path.join(PORTS, name)
+    for root, _, files in os.walk(d):
+        for f in files:
+            if os.path.getmtime(os.path.join(root, f)) > when:
+                return True
+    return False
+
+
+def status(name):
+    """'built', 'stale' (changed since built), 'new' or 'meta'."""
+    v = read_vars(name)
+    if not v.get("URL"):
+        return "meta"
+    stamp = os.path.join(STAMPS, name)
+    if not os.path.isfile(stamp):
+        return "new"
+    if open(stamp).read().strip() != v.get("VERSION"):
+        return "stale"
+    return "stale" if changed_since(name, os.path.getmtime(stamp)) \
+        else "built"
+
+
+def manifest(name, tree="image"):
+    path = os.path.join(MANIFESTS, "%s.%s" % (name, tree))
+    if not os.path.isfile(path):
+        return []
+    return [l.rstrip("\n")[2:] for l in open(path) if l.strip()]
+
+
+# --------------------------------------------------------------- commands
+
+def cmd_build(args):
+    force = set()
+    if args and args[0] == "-f":
+        args = args[1:]
+        force = set(args)
+    if not args:
+        die("build what?")
+    order = build_order(args)
+    todo = [n for n in order
+            if n in force or status(n) in ("new", "stale")]
+    if not todo:
+        print("port: everything is up to date")
+        return
+    print("port: building " + " ".join(todo))
+    for n in todo:
+        r = subprocess.call(["sh", os.path.join(PORTS, "lib.sh"),
+                             os.path.join(PORTS, n)])
+        if r:
+            print("port: %s failed; 'tools/port diagnose %s' may say why"
+                  % (n, n))
+            sys.exit(r)
+
+
+def cmd_deps(args):
+    for n in build_order(args)[:-len(args) or None]:
+        print(n)
+
+
+def cmd_rdeps(args):
+    target = args[0]
+    for n in all_ports():
+        if n != target and target in build_order([n]):
+            direct = target in read_vars(n)["deps"]
+            print(n + ("" if direct else "  (indirectly)"))
+
+
+def cmd_list(args):
+    for n in all_ports():
+        v = read_vars(n)
+        print("%-28s %-12s %s" % (n, v.get("VERSION", "-"), status(n)))
+
+
+def cmd_files(args):
+    for f in manifest(args[0]):
+        print("/" + f)
+
+
+def cmd_owner(args):
+    want = args[0].lstrip("/")
+    for path in glob.glob(os.path.join(MANIFESTS, "*.*")):
+        name, tree = os.path.basename(path).rsplit(".", 1)
+        if want in manifest(name, tree):
+            print("%s (%s)" % (name, tree))
+
+
+def cmd_sizes(args):
+    rows = []
+    for n in all_ports():
+        total = 0
+        for f in manifest(n):
+            p = os.path.join(IMAGE, f)
+            if os.path.isfile(p) and not os.path.islink(p):
+                total += os.path.getsize(p)
+        if total:
+            rows.append((total, n))
+    for total, n in sorted(rows, reverse=True):
+        print("%8.1f MB  %s" % (total / 1e6, n))
+    print("%8.1f MB  (all, before excluding headers and documentation)"
+          % (sum(t for t, _ in rows) / 1e6))
+
+
+# ----------------------------------------------------------------- check
+
+def elf_info(path):
+    """(NEEDED libraries, undefined symbols, defined symbols)."""
+    try:
+        dyn = subprocess.run(["llvm-readelf", "-d", path],
+                             capture_output=True, text=True).stdout
+    except FileNotFoundError:
+        die("needs llvm-readelf")
+    needed = re.findall(r"\(NEEDED\)\s+Shared library: \[(.*)\]", dyn)
+    nm = subprocess.run(["llvm-nm", "-D", path], capture_output=True,
+                        text=True).stdout
+    undef, defined = set(), set()
+    for line in nm.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "U":
+            undef.add(parts[1].split("@")[0])
+        elif len(parts) == 3 and parts[1] not in "Uvw":
+            defined.add(parts[2].split("@")[0])
+    return needed, undef, defined
+
+
+def find_lib(soname):
+    for d in ("lib", "usr/lib"):
+        for root in (IMAGE, os.path.join(TOP, "build", "root"), SYSROOT):
+            p = os.path.join(root, d, soname)
+            if os.path.exists(p):
+                return p
+    return None
+
+
+def cmd_check(args):
+    """Report, for each program and library a port installed, the
+    libraries it needs that are not there and the symbols that nothing
+    it loads defines: what would fail at run time."""
+    cache = {}
+
+    def lib_symbols(soname, seen):
+        if soname in seen:
+            return set()
+        seen.add(soname)
+        if soname not in cache:
+            p = find_lib(soname)
+            cache[soname] = elf_info(p) if p else None
+        info = cache[soname]
+        if info is None:
+            return None
+        syms = set(info[2])
+        for dep in info[0]:
+            s = lib_symbols(dep, seen)
+            if s:
+                syms |= s
+        return syms
+
+    bad = 0
+    for name in args:
+        for f in manifest(name):
+            p = os.path.join(IMAGE, f)
+            if os.path.islink(p) or not os.path.isfile(p):
+                continue
+            if open(p, "rb").read(4) != b"\x7fELF":
+                continue
+            needed, undef, _ = elf_info(p)
+            available, missing_libs = set(), []
+            seen = set()
+            for lib in needed:
+                s = lib_symbols(lib, seen)
+                if s is None:
+                    missing_libs.append(lib)
+                else:
+                    available |= s
+            missing = sorted(u for u in undef if u not in available)
+            if missing_libs or missing:
+                bad += 1
+                print("/" + f)
+                for lib in missing_libs:
+                    print("    library not found: " + lib)
+                for sym in missing:
+                    print("    undefined: " + sym)
+    if not bad:
+        print("port: every symbol resolves")
+
+
+# -------------------------------------------------------------- diagnose
+
+PATTERNS = [
+    ("function", r"call to undeclared (?:library )?function '(\w+)'"),
+    ("function", r"implicit declaration of function '(\w+)'"),
+    ("symbol", r"undefined symbol: (\S+)"),
+    ("symbol", r"undefined reference to `([^']+)'"),
+    ("header", r"fatal error: '([^']+)' file not found"),
+    ("type", r"unknown type name '(\w+)'"),
+    ("identifier", r"use of undeclared identifier '(\w+)'"),
+    ("member", r"no member named '(\w+)' in (?:namespace )?'([\w:]+)'"),
+    ("dependency", r'Dependency "([^"]+)" not found'),
+    ("dependency", r"No package '([^']+)' found"),
+    ("dependency", r"Package '([^']+)', required by"),
+    ("program", r"Program '([^']+)' not found"),
+]
+
+
+def libc_has(name):
+    """Whether Kestrel's headers declare name, and libc.so defines it."""
+    inc = os.path.join(TOP, "libc", "include")
+    declared = subprocess.run(["grep", "-rlw", name, inc],
+                              capture_output=True, text=True).stdout
+    nm = subprocess.run(["llvm-nm", "-D", "--defined-only",
+                         os.path.join(TOP, "build", "libc.so")],
+                        capture_output=True, text=True).stdout
+    defined = re.search(r"\s%s$" % re.escape(name), nm, re.M) is not None
+    return bool(declared), defined
+
+
+def cmd_diagnose(args):
+    name = args[0]
+    logs = glob.glob(os.path.join(WORK, name, "*", "*.log")) + \
+        glob.glob(os.path.join(WORK, name, "*", "*", "*.log"))
+    if not logs:
+        die("no build logs for %s" % name)
+    # Only the logs lib.sh writes: config.log and its like record the
+    # failures of configure's probes, which are expected.
+    logs = [l for l in logs if os.path.basename(l) != "config.log"]
+    if not logs:
+        die("no build logs for %s" % name)
+    latest = max(os.path.getmtime(l) for l in logs)
+    logs = [l for l in logs if latest - os.path.getmtime(l) < 3600]
+    found = {}
+    cross_tests = []
+    for log in logs:
+        lines = open(log, errors="replace").read().splitlines()
+        for i, line in enumerate(lines):
+            for kind, pat in PATTERNS:
+                for m in re.finditer(pat, line):
+                    found.setdefault((kind, m.group(1)), set()).add(
+                        os.path.basename(log))
+            if "cannot run test program while cross compiling" in line \
+                    or "cannot run test program" in line:
+                for back in range(i - 1, max(i - 6, 0), -1):
+                    m = re.match(r"checking (.*)\.\.\.", lines[back])
+                    if m:
+                        cross_tests.append(m.group(1))
+                        break
+    if not found and not cross_tests:
+        print("port: nothing recognisable; the end of the logs:")
+        for log in logs:
+            print("== " + log)
+            print("\n".join(open(log, errors="replace")
+                            .read().splitlines()[-15:]))
+        return
+    for (kind, what), where in sorted(found.items()):
+        note = ""
+        if kind in ("function", "symbol", "type", "identifier"):
+            declared, defined = libc_has(what)
+            if kind == "symbol":
+                note = "libc defines it" if defined else \
+                    "not in libc" + (" (but declared)" if declared else "")
+            else:
+                note = "declared in libc's headers" if declared else \
+                    "not in libc's headers"
+        elif kind == "header":
+            exists = os.path.exists(os.path.join(SYSROOT, "usr", "include",
+                                                 what))
+            note = "in the sysroot" if exists else "missing"
+        elif kind == "dependency":
+            owner = pc_owner(what)
+            note = "port %s provides it" % owner if owner else \
+                "no port provides it"
+        print("%-10s %-32s %s" % (kind, what, note))
+    for t in cross_tests:
+        print("%-10s %-32s %s" % ("configure", t,
+                                  "needs an answer in toolchain/config.site"))
+
+
+# ------------------------------------------------------------------- new
+
+def pc_owner(module):
+    for path in glob.glob(os.path.join(MANIFESTS, "*.sysroot")):
+        name = os.path.basename(path)[:-len(".sysroot")]
+        for f in manifest(name, "sysroot"):
+            if f.endswith("/pkgconfig/%s.pc" % module):
+                return name
+    return None
+
+
+def guess_name_version(url):
+    base = os.path.basename(url)
+    m = re.match(r"(.+?)_(\d[^_]*?)(?:\+[a-z0-9.]+)?\.orig\.tar", base)
+    if not m:
+        m = re.match(r"(.+?)-(\d[\w.]*?)(?:\.src)?\.tar", base)
+    if not m:
+        die("cannot tell the name and version from " + base)
+    return m.group(1), m.group(2)
+
+
+RECIPES = {
+    "meson": "\tmeson_build\n", "cmake": "\tcmake_build\n",
+    "configure": "\tgnu_configure\n\tgnu_make\n",
+    "autoreconf": "\tgnu_autoreconf\n\tgnu_configure\n\tgnu_make\n",
+}
+INSTALLS = {"meson": "meson_install", "cmake": "cmake_install",
+            "configure": "gnu_install", "autoreconf": "gnu_install"}
+
+
+def cmd_new(args):
+    url = args[0]
+    name, version = guess_name_version(url)
+    if len(args) > 1:
+        name = args[1]
+    portdir = os.path.join(PORTS, name)
+    if os.path.exists(portdir):
+        die("ports/%s exists already" % name)
+    os.makedirs(DISTFILES, exist_ok=True)
+    file = os.path.join(DISTFILES, os.path.basename(url))
+    if not os.path.exists(file):
+        print("port: fetching " + url)
+        urllib.request.urlretrieve(url, file + ".part")
+        os.rename(file + ".part", file)
+    sha = hashlib.sha256(open(file, "rb").read()).hexdigest()
+
+    listing = subprocess.run(["tar", "-tf", file], capture_output=True,
+                             text=True).stdout.splitlines()
+    top = listing[0].split("/")[0]
+    members = set(listing)
+
+    def has(f):
+        return top + "/" + f in members
+
+    if has("meson.build"):
+        system = "meson"
+    elif has("configure"):
+        system = "configure"
+    elif has("CMakeLists.txt"):
+        system = "cmake"
+    elif has("configure.ac"):
+        system = "autoreconf"
+    else:
+        system = None
+
+    # The pkg-config modules the build asks for, and the ports that have
+    # them.
+    wanted = set()
+    for f in ("meson.build", "configure.ac", "CMakeLists.txt"):
+        if has(f):
+            text = subprocess.run(["tar", "-xOf", file, top + "/" + f],
+                                  capture_output=True, text=True).stdout
+            wanted |= set(re.findall(r"dependency\(\s*'([\w.+-]+)'", text))
+            for m in re.findall(r"PKG_CHECK_MODULES\(\[?\w+\]?,\s*\[?([^\])]+)",
+                                text):
+                wanted |= set(re.findall(r"([a-zA-Z][\w.+-]*)", m)) - \
+                    {"x", "y"}
+            wanted |= set(re.findall(r"pkg_check_modules\(\w+\s+(?:REQUIRED\s+"
+                                     r"|IMPORTED_TARGET\s+)*([\w.+-]+)", text))
+    deps, unknown = set(), []
+    for mod in sorted(wanted):
+        owner = pc_owner(mod)
+        if owner:
+            deps.add(owner)
+        elif not re.match(r"^\d", mod):
+            unknown.append(mod)
+
+    os.makedirs(portdir)
+    recipe = RECIPES.get(system, "\t# TODO: how does this build?\n")
+    install = INSTALLS.get(system, "# TODO")
+    with open(os.path.join(portdir, "port.sh"), "w") as out:
+        out.write("# SPDX-License-Identifier: BSD-2-Clause\n"
+                  "# TODO: what this is, in a line.\n"
+                  "NAME=%s\nVERSION=%s\nURL=%s\nSHA256=%s\n"
+                  "DEPENDS=\"%s\"\n\nbuild() {\n%s}\n\ninstall() {\n"
+                  "\t%s\n}\n" % (name, version, url, sha,
+                                 " ".join(sorted(deps)), recipe, install))
+    print("port: wrote ports/%s/port.sh (%s build)" % (name, system or "unknown"))
+    if deps:
+        print("port: depends on " + " ".join(sorted(deps)))
+    if unknown:
+        print("port: no port has these pkg-config modules (some may be "
+              "optional): " + " ".join(unknown))
+
+
+COMMANDS = {
+    "build": cmd_build, "deps": cmd_deps, "rdeps": cmd_rdeps,
+    "list": cmd_list, "files": cmd_files, "owner": cmd_owner,
+    "sizes": cmd_sizes, "check": cmd_check, "diagnose": cmd_diagnose,
+    "new": cmd_new,
+}
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+        sys.exit(__doc__.strip())
+    if sys.argv[1] not in ("list", "sizes") and len(sys.argv) < 3:
+        sys.exit(__doc__.strip())
+    COMMANDS[sys.argv[1]](sys.argv[2:])

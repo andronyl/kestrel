@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
+#include <blk.h>
 #include <mm.h>
 #include <multiboot.h>
 #include <proc.h>
@@ -80,6 +81,12 @@ static void mount_initial_fs(struct multiboot_info *mbi)
 	vfs_mknod("/tmp", S_IFDIR | 01777, 0);
 }
 
+/* Find disks: each driver registers what it finds with the block layer. */
+static void storage_init(void)
+{
+	ata_init();
+}
+
 __noreturn void kmain(uint32_t magic, uint32_t mbi_phys)
 {
 	struct multiboot_info *mbi = P2V(mbi_phys);
@@ -109,6 +116,7 @@ __noreturn void kmain(uint32_t magic, uint32_t mbi_phys)
 	mouse_init();
 	fb_init();
 	serial_enable_irq();
+	storage_init();
 
 	proc_init();
 	mount_initial_fs(mbi);

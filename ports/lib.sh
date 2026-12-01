@@ -10,7 +10,8 @@
 # can build against them, and into the system image.  The image leaves
 # out headers, static libraries and other development files.
 #
-# Usage: sh ports/lib.sh ports/<name>
+# Usage: sh ports/lib.sh ports/<name>, which builds one port, or
+# tools/port, which also builds what it depends on (DEPENDS).
 
 set -eu
 
@@ -236,13 +237,51 @@ refresh_caches() {
 
 . "$portdir/port.sh"
 
+# Install into empty staging trees first, so that what each port
+# installs is known exactly: build/ports/manifests/NAME.{sysroot,image}
+# list it.  Files an earlier build of the port installed and this one no
+# longer does are removed.
+install_staged() {
+	real_sysroot=$sysroot real_destdir=$destdir
+	stage=$work/stage/$NAME
+	rm -rf "$stage"
+	mkdir -p "$stage/sysroot" "$stage/image"
+	sysroot=$stage/sysroot destdir=$stage/image
+	install
+	sysroot=$real_sysroot destdir=$real_destdir
+
+	manifests=$work/manifests
+	mkdir -p "$manifests" "$sysroot" "$destdir"
+	for tree in sysroot image; do
+		case $tree in
+		sysroot) root=$sysroot ;;
+		image) root=$destdir ;;
+		esac
+		new=$manifests/$NAME.$tree
+		(cd "$stage/$tree" && find . ! -type d | sort) > "$new.new"
+		if [ -f "$new" ]; then
+			comm -23 "$new" "$new.new" | while read -r f; do
+				rm -f "$root/$f"
+			done
+		fi
+		mv "$new.new" "$new"
+		(cd "$stage/$tree" && tar -cf - .) | tar -C "$root" -xf -
+	done
+	rm -rf "$stage"
+}
+
+# A port without a URL is a meta port: a name for a set of others.
+if [ -z "${URL:-}" ]; then
+	msg "$NAME: $(echo $DEPENDS)"
+	exit 0
+fi
+
 msg "building $NAME $VERSION"
 fetch
 extract
 cd "$src"
 build
-mkdir -p "$destdir"
-install
+install_staged
 host_tools
 refresh_caches
 # Record what is installed in the image (fastfetch counts these).  Ports
@@ -251,4 +290,6 @@ if [ "${BUILD_ONLY:-no}" != yes ]; then
 	mkdir -p "$destdir/var/db/ports"
 	echo "$VERSION" > "$destdir/var/db/ports/$NAME"
 fi
+mkdir -p "$work/stamps"
+echo "$VERSION" > "$work/stamps/$NAME"
 msg "$NAME $VERSION installed"

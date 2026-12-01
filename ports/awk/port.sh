@@ -4,6 +4,7 @@ NAME=awk
 VERSION=20220912
 URL=https://deb.debian.org/debian/pool/main/o/original-awk/original-awk_2022-09-12.orig.tar.gz
 SHA256=25e0846d5a4a20e90304bee282b068f65966406178a1e737fa0ac6744aef71d9
+DEPENDS=""
 
 build() {
 	# maketab runs at build time, so it is built for the host.

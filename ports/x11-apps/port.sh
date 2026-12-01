@@ -4,6 +4,7 @@ NAME=x11-apps
 VERSION=7.7+11
 URL=https://deb.debian.org/debian/pool/main/x/x11-apps/x11-apps_7.7+11.tar.gz
 SHA256=9f3c09e4f60caa459e0401d50cced714f10d4fb8b792c6fb906186b933520058
+DEPENDS="libxaw libxrender"
 APPS="xeyes xclock xlogo xwd xwud"
 
 build() {

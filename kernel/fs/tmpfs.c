@@ -126,6 +126,11 @@ static struct inode *tmpfs_new_inode(mode_t mode, dev_t rdev)
 		ino->fops = chrdev_fops(rdev);
 		ino->rdev = rdev;
 		break;
+	case S_IFBLK:
+		ino->iops = &tmpfs_file_iops;
+		ino->fops = blkdev_fops(rdev);
+		ino->rdev = rdev;
+		break;
 	case S_IFIFO:
 		ino->iops = &tmpfs_file_iops;
 		ino->fops = pipe_fifo_fops();

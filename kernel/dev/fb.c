@@ -225,18 +225,6 @@ const struct file_ops fb_fops = {
 	.mmap = fb_mmap,
 };
 
-/* Size a memory BAR by writing all ones and reading back the mask. */
-static size_t bar_size(const struct pci_dev *d, int n)
-{
-	uint8_t reg = 0x10 + 4 * n;
-	uint32_t old = pci_read(d, reg);
-
-	pci_write(d, reg, 0xffffffff);
-	uint32_t mask = pci_read(d, reg) & ~0xfu;
-	pci_write(d, reg, old);
-	return mask ? ~mask + 1 : 0;
-}
-
 void fb_init(void)
 {
 	struct pci_dev d;
@@ -247,7 +235,7 @@ void fb_init(void)
 	if (dispi_read(DISPI_ID) < DISPI_ID0)
 		return;
 	fb.lfb = pci_bar(&d, 0);
-	fb.vram = bar_size(&d, 0);
+	fb.vram = pci_bar_size(&d, 0);
 	if (!fb.lfb || fb.vram < (1u << 20))
 		return;
 
