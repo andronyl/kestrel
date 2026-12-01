@@ -403,8 +403,10 @@ static void swap(char *a, char *b, size_t size)
 	}
 }
 
+typedef int (*cmp_r_fn)(const void *, const void *, void *);
+
 static void sift_down(char *base, size_t start, size_t n, size_t size,
-    int (*cmp)(const void *, const void *))
+    cmp_r_fn cmp, void *arg)
 {
 	size_t root = start;
 
@@ -413,9 +415,9 @@ static void sift_down(char *base, size_t start, size_t n, size_t size,
 		if (child >= n)
 			return;
 		if (child + 1 < n &&
-		    cmp(base + child * size, base + (child + 1) * size) < 0)
+		    cmp(base + child * size, base + (child + 1) * size, arg) < 0)
 			child++;
-		if (cmp(base + root * size, base + child * size) >= 0)
+		if (cmp(base + root * size, base + child * size, arg) >= 0)
 			return;
 		swap(base + root * size, base + child * size, size);
 		root = child;
@@ -424,21 +426,31 @@ static void sift_down(char *base, size_t start, size_t n, size_t size,
 
 /*
  * Heapsort: O(n log n) worst case and no recursion.  Not stable, which
- * the C standard does not require.
+ * the C standard does not require.  qsort_r has the GNU argument order.
  */
-void qsort(void *base, size_t n, size_t size,
-    int (*cmp)(const void *, const void *))
+void qsort_r(void *base, size_t n, size_t size, cmp_r_fn cmp, void *arg)
 {
 	char *b = base;
 
 	if (n < 2 || size == 0)
 		return;
 	for (size_t i = n / 2; i-- > 0;)
-		sift_down(b, i, n, size, cmp);
+		sift_down(b, i, n, size, cmp, arg);
 	for (size_t end = n - 1; end > 0; end--) {
 		swap(b, b + end * size, size);
-		sift_down(b, 0, end, size, cmp);
+		sift_down(b, 0, end, size, cmp, arg);
 	}
+}
+
+static int call_plain(const void *a, const void *b, void *cmp)
+{
+	return (*(int (**)(const void *, const void *))cmp)(a, b);
+}
+
+void qsort(void *base, size_t n, size_t size,
+    int (*cmp)(const void *, const void *))
+{
+	qsort_r(base, n, size, call_plain, &cmp);
 }
 
 void *bsearch(const void *key, const void *base, size_t n, size_t size,
@@ -611,22 +623,29 @@ fail:
 	return NULL;
 }
 
-static int fill_template(char *tmpl)
+/* Replace the six Xs before a suffix of suffixlen characters. */
+static int fill_template_suffix(char *tmpl, size_t suffixlen)
 {
 	static const char chars[] =
 	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 	size_t len = strlen(tmpl);
 	static unsigned seed;
 
-	if (len < 6 || strcmp(tmpl + len - 6, "XXXXXX") != 0) {
+	if (len < 6 + suffixlen ||
+	    strncmp(tmpl + len - suffixlen - 6, "XXXXXX", 6) != 0) {
 		errno = EINVAL;
 		return -1;
 	}
 	if (!seed)
 		seed = (unsigned)time(NULL) ^ ((unsigned)getpid() << 16);
-	for (size_t i = len - 6; i < len; i++)
+	for (size_t i = len - suffixlen - 6; i < len - suffixlen; i++)
 		tmpl[i] = chars[rand_r(&seed) % (sizeof(chars) - 1)];
 	return 0;
+}
+
+static int fill_template(char *tmpl)
+{
+	return fill_template_suffix(tmpl, 0);
 }
 
 /* Unsafe by design (the name can be taken before it is used); provided
@@ -657,6 +676,29 @@ int mkstemp(char *tmpl)
 			return fd;
 	}
 	return -1;
+}
+
+int mkostemps(char *tmpl, int suffixlen, int flags)
+{
+	for (int tries = 0; tries < 100; tries++) {
+		if (suffixlen < 0 || fill_template_suffix(tmpl, suffixlen) < 0)
+			return -1;
+		int fd = open(tmpl, O_RDWR | O_CREAT | O_EXCL |
+		    (flags & (O_CLOEXEC | O_APPEND | O_SYNC)), 0600);
+		if (fd >= 0 || errno != EEXIST)
+			return fd;
+	}
+	return -1;
+}
+
+int mkostemp(char *tmpl, int flags)
+{
+	return mkostemps(tmpl, 0, flags);
+}
+
+int mkstemps(char *tmpl, int suffixlen)
+{
+	return mkostemps(tmpl, suffixlen, 0);
 }
 
 char *mkdtemp(char *tmpl)

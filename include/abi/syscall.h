@@ -123,7 +123,9 @@
 #define SYS_gettid		111
 #define SYS_tgkill		112
 #define SYS_futex		113
+#define SYS_pipe2		114
+#define SYS_dup3		115
 
-#define NR_SYSCALLS		114
+#define NR_SYSCALLS		116
 
 #endif

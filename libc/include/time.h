@@ -30,6 +30,10 @@ double difftime(time_t a, time_t b);
 clock_t clock(void);
 int clock_gettime(clockid_t clk, struct timespec *ts);
 int nanosleep(const struct timespec *req, struct timespec *rem);
+#define TIMER_ABSTIME	1
+int clock_nanosleep(clockid_t clk, int flags, const struct timespec *req,
+    struct timespec *rem);
+time_t timegm(struct tm *tm);
 struct tm *gmtime(const time_t *t);
 struct tm *gmtime_r(const time_t *restrict t, struct tm *restrict tm);
 struct tm *localtime(const time_t *t);

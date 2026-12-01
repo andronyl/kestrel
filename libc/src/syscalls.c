@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* Thin wrappers around system calls. */
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -478,3 +479,67 @@ int getpagesize(void) { return 4096; }
 
 /* The System V spelling of setpgid(0, 0). */
 pid_t setpgrp(void) { return setpgid(0, 0); }
+
+int pipe2(int fds[2], int flags) { return __SC2(pipe2, fds, flags); }
+int dup3(int oldfd, int newfd, int flags)
+{
+	return __SC3(dup3, oldfd, newfd, flags);
+}
+
+int fdatasync(int fd) { return fsync(fd); }
+
+/* Kestrel has no set-user-ID programs worth the name, but answer anyway. */
+int issetugid(void)
+{
+	return getuid() != geteuid() || getgid() != getegid();
+}
+
+int getresuid(uid_t *r, uid_t *e, uid_t *s)
+{
+	/* The saved ID is not visible to user space; it starts as euid. */
+	*r = getuid();
+	*e = *s = geteuid();
+	return 0;
+}
+
+int getresgid(gid_t *r, gid_t *e, gid_t *s)
+{
+	*r = getgid();
+	*e = *s = getegid();
+	return 0;
+}
+
+int posix_fallocate(int fd, off_t off, off_t len)
+{
+	struct stat st;
+
+	if (off < 0 || len <= 0)
+		return EINVAL;
+	if (fstat(fd, &st) < 0)
+		return errno;
+	if (st.st_size < off + len && ftruncate(fd, off + len) < 0)
+		return errno;
+	return 0;
+}
+
+int clock_nanosleep(clockid_t clk, int flags, const struct timespec *req,
+    struct timespec *rem)
+{
+	struct timespec rel = *req;
+
+	if (flags & TIMER_ABSTIME) {
+		struct timespec now;
+		if (clock_gettime(clk, &now) < 0)
+			return errno;
+		rel.tv_sec = req->tv_sec - now.tv_sec;
+		rel.tv_nsec = req->tv_nsec - now.tv_nsec;
+		if (rel.tv_nsec < 0) {
+			rel.tv_nsec += 1000000000;
+			rel.tv_sec--;
+		}
+		if (rel.tv_sec < 0)
+			return 0;
+		rem = NULL;
+	}
+	return nanosleep(&rel, rem) < 0 ? errno : 0;
+}

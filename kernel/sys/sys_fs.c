@@ -158,24 +158,47 @@ long sys_dup2(int oldfd, int newfd)
 	return newfd;
 }
 
+/* dup2() with descriptor flags; the same descriptor twice is an error. */
+long sys_dup3(int oldfd, int newfd, int flags)
+{
+	long r;
+
+	if (oldfd == newfd || (flags & ~O_CLOEXEC))
+		return -EINVAL;
+	if ((r = sys_dup2(oldfd, newfd)) >= 0 && (flags & O_CLOEXEC))
+		current->fdt->flags[newfd] = FD_CLOEXEC;
+	return r;
+}
+
 long sys_pipe(int *ufds)
 {
+	return sys_pipe2(ufds, 0);
+}
+
+long sys_pipe2(int *ufds, int flags)
+{
 	struct file *rd, *wr;
-	int fds[2];
+	int fds[2], fdflags = (flags & O_CLOEXEC) ? FD_CLOEXEC : 0;
 	long err;
 
+	if (flags & ~(O_CLOEXEC | O_NONBLOCK))
+		return -EINVAL;
 	if (uaccess_ok(ufds, sizeof(fds), true))
 		return -EFAULT;
 	err = pipe_create(&rd, &wr);
 	if (err)
 		return err;
-	fds[0] = fd_alloc(current, rd, 0, 0);
+	if (flags & O_NONBLOCK) {
+		rd->flags |= O_NONBLOCK;
+		wr->flags |= O_NONBLOCK;
+	}
+	fds[0] = fd_alloc(current, rd, 0, fdflags);
 	if (fds[0] < 0) {
 		file_put(rd);
 		file_put(wr);
 		return fds[0];
 	}
-	fds[1] = fd_alloc(current, wr, 0, 0);
+	fds[1] = fd_alloc(current, wr, 0, fdflags);
 	if (fds[1] < 0) {
 		fd_close(current, fds[0]);
 		file_put(wr);

@@ -141,6 +141,12 @@ time_t mktime(struct tm *tm)
 	return t;
 }
 
+/* Kestrel keeps UTC as local time, so this is mktime(). */
+time_t timegm(struct tm *tm)
+{
+	return mktime(tm);
+}
+
 static const char *const wday_name[] = {
 	"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
 	"Saturday",

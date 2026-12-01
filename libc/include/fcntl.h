@@ -20,4 +20,6 @@ int creat(const char *path, mode_t mode);
 int fcntl(int fd, int cmd, ...);
 int openat(int dirfd, const char *path, int flags, ...);
 
+int posix_fallocate(int fd, off_t off, off_t len);
+
 #endif

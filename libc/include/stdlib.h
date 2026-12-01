@@ -91,4 +91,10 @@ uint32_t arc4random(void);
 void arc4random_buf(void *buf, size_t len);
 uint32_t arc4random_uniform(uint32_t bound);
 
+void qsort_r(void *base, size_t n, size_t size,
+    int (*cmp)(const void *, const void *, void *), void *arg);
+int mkostemp(char *tmpl, int flags);
+int mkstemps(char *tmpl, int suffixlen);
+int mkostemps(char *tmpl, int suffixlen, int flags);
+
 #endif

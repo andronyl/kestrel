@@ -16,6 +16,10 @@
 #define O_NONBLOCK	0x0800
 #define O_DIRECTORY	0x10000
 #define O_NOFOLLOW	0x20000
+/* Accepted and meaningless: tmpfs writes are never delayed. */
+#define O_DSYNC		0x1000
+#define O_SYNC		0x101000
+#define O_RSYNC		O_SYNC
 #define O_CLOEXEC	0x80000
 
 #define F_DUPFD		0

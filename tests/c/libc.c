@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* The C library: formatting, conversions, sorting, regex, time. */
 #include <arpa/inet.h>
+#include <iconv.h>
 #include <sha1.h>
 #include <fnmatch.h>
 #include <limits.h>
@@ -439,6 +440,39 @@ static void test_sha1(void)
 	    "SHA-1 of a million 'a's");
 }
 
+static void test_iconv(void)
+{
+	char in[] = "caf\xc3\xa9 \xf0\x9f\x90\xa6", mid[64], back[64];
+	char *ip = in, *op = mid;
+	size_t il = strlen(in), ol = sizeof(mid);
+	iconv_t to16 = iconv_open("UTF-16LE", "UTF-8");
+	iconv_t from16 = iconv_open("UTF-8", "UTF-16LE");
+
+	CHECK(to16 != (iconv_t)-1 && iconv(to16, &ip, &il, &op, &ol) == 0 &&
+	    sizeof(mid) - ol == 14, "iconv UTF-8 to UTF-16 (with a surrogate)");
+	size_t n16 = sizeof(mid) - ol;
+	ip = mid, il = n16, op = back, ol = sizeof(back);
+	CHECK(iconv(from16, &ip, &il, &op, &ol) == 0 &&
+	    sizeof(back) - ol == strlen(in) && !memcmp(back, in, strlen(in)),
+	    "and back");
+	iconv_t l1 = iconv_open("ISO-8859-1", "UTF-8");
+	ip = in, il = 5, op = back, ol = sizeof(back);
+	CHECK(iconv(l1, &ip, &il, &op, &ol) == 0 &&
+	    (unsigned char)back[3] == 0xe9, "UTF-8 to Latin-1");
+	ip = in + 6, il = 4, op = back, ol = sizeof(back);
+	CHECK(iconv(l1, &ip, &il, &op, &ol) == (size_t)-1 && errno == EILSEQ,
+	    "unrepresentable character: EILSEQ");
+	char bad[] = "\xc3";
+	ip = bad, il = 1, op = back, ol = sizeof(back);
+	CHECK(iconv(l1, &ip, &il, &op, &ol) ==
+	    (size_t)-1, "truncated input fails");
+	CHECK(iconv_open("EBCDIC", "UTF-8") == (iconv_t)-1 && errno == EINVAL,
+	    "unknown charset: EINVAL");
+	iconv_close(to16);
+	iconv_close(from16);
+	iconv_close(l1);
+}
+
 static void test_inet(void)
 {
 	unsigned char a[16];
@@ -466,6 +500,7 @@ int main(void)
 	test_math();
 	test_bessel();
 	test_inet();
+	test_iconv();
 	test_sha1();
 	test_scanf();
 	test_conversions();
