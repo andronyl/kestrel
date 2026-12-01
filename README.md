@@ -7,8 +7,9 @@ nothing from the host beyond the compiler's freestanding headers
 (`stdint.h`, `stdarg.h`).
 
 Third-party programs are built separately, from their unmodified upstream
-sources plus small patches, by the ports in [ports/](ports): currently
-zsh (the default login shell), fastfetch and awk.
+sources plus small patches, by the ports in [ports/](ports): zsh (the
+default login shell), fastfetch and awk, and a graphical desktop: the X
+Window System and XFCE, with everything they need, 90 ports in all.
 
 It aims at the POSIX.1-2017 programming model: `fork`/`exec`/`wait`, process
 groups and sessions, POSIX signals, a hierarchical file system with
@@ -17,6 +18,8 @@ shell script written for POSIX `sh`, using the utilities listed below, should
 run unchanged.
 
 ![Kestrel booted in QEMU](docs/screenshot.png)
+
+![The XFCE desktop on Kestrel](docs/xfce.png)
 
 ## Building and running
 
@@ -35,6 +38,29 @@ Then:
                     # cmake, ninja and bison)
 
 `make run` puts the console on your terminal. Exit QEMU with `Ctrl-A x`.
+
+### The desktop
+
+    make desktop    # the X server, GTK and XFCE (after make ports)
+    make run-vga    # then, at the prompt: startxfce4
+
+`make desktop` builds about 90 ports in dependency order and takes an hour
+or more. Besides the tools above it needs those of the projects it builds:
+on Debian or Ubuntu,
+
+    apt install meson ninja-build cmake pkg-config python3 bison flex gperf \
+        autoconf automake libtool gettext xsltproc intltool \
+        libglib2.0-dev-bin libgtk-3-bin shared-mime-info
+
+(the last three for the GLib code generators and the icon and MIME
+caches, which are built on the build machine).
+
+`startxfce4` starts the X server on the frame buffer, a D-Bus session
+bus and the XFCE session: the window manager, panel, desktop, Thunar and
+xfce4-terminal. The image is then about 100 MB and lives in memory, so give
+the VM 512 MB or more. `X` alone, with `xterm` and `twm`, is the plain X11
+environment. There is no OpenGL and no network; the panel's web browser
+and mail launchers have nothing to start.
 
 ### VirtualBox, other emulators, real hardware
 
@@ -96,7 +122,7 @@ The kernel is a Multiboot ELF, so other Multiboot loaders work too. Pass
 - Pseudo-terminals (`/dev/ptmx`, `/dev/pts`) and POSIX shared memory
 - `mmap`, `munmap` and `mprotect`: anonymous and file mappings, shared
   or private, and device memory
-- 114 system calls; [docs/design.md](docs/design.md) lists them
+- 116 system calls; [docs/design.md](docs/design.md) lists them
 
 **C library** (`libc/`): stdio, a `printf`/`scanf` family including
 floating point, `malloc`, strings, `stdlib`, wrappers for every system
@@ -132,6 +158,14 @@ listed in `/var/db/ports`.
 | zsh 5.9 | termcap, `getrusage`, record locks, `/dev/fd`, libm; passes 37 of zsh's own test files, and the rest are skipped for want of ptys or fail on locale details |
 | fastfetch 2.71 | a Kestrel platform backend (CPU via CPUID, memory, disks via `/proc/mounts` and `statvfs`, packages), `posix_spawn`, `*at()` calls |
 | awk (one-true-awk) | locales, `SA_SIGINFO`, `random` |
+| X.Org server 21.1 | a driver of its own (Xkestrel, a kdrive server on `/dev/fb0`, `/dev/kbd` and `/dev/mouse`), Unix sockets, `mmap` of the frame buffer |
+| libX11, libxcb and the other X libraries; xterm, twm, xinit | ptys, `poll`, shared libraries |
+| GLib 2.88 | threads, futexes, `posix_spawn`, credentials over Unix sockets (a small patch tells GLib Kestrel has Linux's `SO_PEERCRED`) |
+| libc++ 19 (with libc++abi and libunwind) | C++ support in the C headers, `__cxa_atexit`, the POSIX 2008 `*_l` functions, wide stdio; a small patch describing Kestrel |
+| HarfBuzz, FreeType, Fontconfig, cairo, Pango, GTK 3.24 | thread-safe stdio, memory streams, the rest of C99's `<math.h>` |
+| D-Bus 1.16 | `SO_PEERCRED`, `setgroups` |
+| XFCE 4.20 (xfwm4, panel, desktop, session, settings, Thunar) | `getopt_long`, `daemon`, `<search.h>` |
+| VTE 0.84 and xfce4-terminal 1.2 | `<fenv.h>`, `TIOCSCTTY` on an already-controlling terminal; patches for VTE's descriptor-limit lookup |
 
 ## How POSIX-compliant is it?
 

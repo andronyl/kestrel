@@ -162,8 +162,28 @@ $(B)/root/test/bin/dynamic: $(B)/u/tests/c/dynamic.o $(CRT0) $(TLIBS)
 # the first time, to fetch them).  See ports/README.md.
 PORTS	:= awk zsh yyjson fastfetch
 
+# The X Window System and the XFCE desktop, each after what it needs.
+X11_PORTS := xorgproto xtrans libxau xcb-proto libxcb xcb-util libx11 \
+	libxext libxrender libxfixes libxi libxrandr libxcursor libxdamage \
+	libxcomposite libxinerama libxtst libxres libice libsm libxt libxmu \
+	libxpm libxaw zlib libpng freetype libfontenc libxfont libxkbfile \
+	pixman x11-xkb-utils xkeyboard-config xbitmaps xorg-server x11-apps \
+	x11-xserver-utils iceauth twm xinit xterm
+GTK_PORTS := libffi pcre2 expat glib libcxx fontconfig fribidi harfbuzz \
+	cairo pango libxml2 shared-mime-info gdk-pixbuf libepoxy dbus \
+	at-spi2-core libcroco librsvg fonts-dejavu hicolor-icon-theme \
+	adwaita-icon-theme adwaita-icon-theme-legacy gtk3
+XFCE_PORTS := startup-notification libxfce4util xfconf libxfce4ui garcon \
+	exo libwnck3 libdisplay-info libxfce4windowing libnotify libyaml \
+	xfwm4 xfce4-panel xfdesktop xfce4-session xfce4-settings thunar \
+	lz4 simdutf fmt fast-float vte xfce4-terminal
+DESKTOP_PORTS := $(X11_PORTS) $(GTK_PORTS) $(XFCE_PORTS)
+
 ports: sysroot
 	for p in $(PORTS); do sh ports/lib.sh ports/$$p || exit 1; done
+
+desktop: ports
+	for p in $(DESKTOP_PORTS); do sh ports/lib.sh ports/$$p || exit 1; done
 
 # ----------------------------------------------------------------- initrd
 
@@ -225,7 +245,7 @@ test: all
 clean:
 	rm -rf $(B)
 
-.PHONY: all iso ports sysroot run run-iso run-vga test clean
+.PHONY: desktop all iso ports sysroot run run-iso run-vga test clean
 .DEFAULT_GOAL := all
 .SECONDARY:
 

@@ -1,3 +1,8 @@
+Two things GLib needs told about Kestrel: g_unix_fd_query_path() cannot
+work (/proc/self/fd/N has no name to read back), and Unix sockets pass
+credentials as on Linux (struct ucred, SO_PEERCRED, SCM_CREDENTIALS),
+which GDBus needs to authenticate to the session bus.
+
 diff -ruN src/glib/glib-unix.c ../b/src/glib/glib-unix.c
 --- a/glib/glib-unix.c	2026-06-25 13:35:18.000000000 +0000
 +++ b/glib/glib-unix.c	2026-12-01 02:33:45.818337931 +0000

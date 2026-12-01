@@ -257,7 +257,7 @@ negated errno values. The numbers are in `include/abi/syscall.h`.
 | Jobs | `setpgid getpgid setsid getsid` |
 | Signals | `kill sigaction sigprocmask sigpending sigsuspend sigreturn pause alarm` |
 | Time | `nanosleep clock_gettime` |
-| Files | `open close read write pread pwrite lseek dup dup2 pipe fcntl ioctl ftruncate truncate poll statvfs fstatvfs` |
+| Files | `open close read write pread pwrite lseek dup dup2 dup3 pipe pipe2 fcntl ioctl ftruncate truncate poll statvfs fstatvfs` |
 | Memory | `mmap munmap mprotect msync madvise` |
 | Sockets | `socket socketpair bind listen accept4 connect getsockname getpeername sendmsg recvmsg shutdown setsockopt getsockopt readv writev` |
 | Metadata | `stat lstat fstat chmod fchmod chown fchown utimens access umask` |
@@ -301,17 +301,39 @@ without `/lib`. Ports are linked dynamically by default.
 ## Ports
 
 Third-party software is cross-compiled against `build/sysroot`, which
-`make sysroot` fills with the libc headers and archive. `toolchain/kestrel-cc`
-wraps clang with the target, the sysroot and the static link line, and
-drops flags that make no sense here (`-pthread`, `-ldl`, `-rdynamic`).
-Empty `libm.a`, `libpthread.a` and similar archives exist so that link
-lines written for other systems still work: everything is in `libc.a`.
+`make sysroot` fills with the libc headers, `libc.a`, `libc.so`, `crt0.o`
+and `crtdso.o` (each module's `__dso_handle`, for C++ static
+destructors). `toolchain/kestrel-cc` wraps clang with the target, the
+sysroot and the link line; programs are linked dynamically unless
+`-static` is given. Called as `kestrel-c++` it adds libc++'s headers
+ahead of libc's and links libc++, libc++abi and libunwind once the
+libcxx port has installed them. It reads response files (`@file`) to
+tell whether a link makes a library. Empty `libm.a`, `libpthread.a` and
+similar archives exist so that link lines written for other systems
+still work: everything is in libc.
 
-`ports/lib.sh` runs one port: fetch, verify the checksum, unpack, apply
-`patches/*.patch`, then the port's own `build` and `install` functions.
-Programs are installed into `build/ports-root`, which the initrd
-includes. Libraries that only other ports need (`BUILD_ONLY=yes`) go into
-the sysroot instead.
+`ports/lib.sh` runs one port: fetch the archives (`URL`, and `EXTRA` for
+more than one), verify their checksums, unpack, apply `patches/*.patch`,
+then the port's own `build` and `install` functions, with helpers for
+GNU configure, Meson and CMake builds. Everything is installed twice:
+into the sysroot, for later ports to build against, and into
+`build/ports-root`, which the initrd includes without headers, static
+libraries and documentation. Ports that only other ports need
+(`BUILD_ONLY=yes`) are left out of the package list in `/var/db/ports`.
+
+Some build steps run tools that ports install, such as GLib's code
+generators. The copies in the sysroot are Kestrel programs, so lib.sh
+replaces them with links to the build machine's own. It also builds the
+caches whose format does not depend on the machine (GSettings schemas,
+the MIME database, icon theme caches); the ones that do (gdk-pixbuf's
+loader list, Fontconfig's cache) are built by `/etc/rc` at boot.
+
+The desktop ports (`make desktop`) are, in order: the X libraries and the
+X server, with Xkestrel, a kdrive server written for Kestrel; GLib, the
+C++ runtime and the font and drawing stack (FreeType, HarfBuzz,
+Fontconfig, cairo, Pango); D-Bus, ATK and GTK 3 with its image loaders
+and icon themes; and XFCE. Their patches are few and small, and each
+starts with a note saying why it is needed.
 
 ## Testing
 

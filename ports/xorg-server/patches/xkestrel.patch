@@ -1,3 +1,6 @@
+Xkestrel: a kdrive X server for Kestrel, drawing on /dev/fb0 and reading
+/dev/kbd and /dev/mouse, and the build files that add it (-Dxkestrel).
+
 diff --git a/hw/kdrive/kestrel/kestrel.c b/hw/kdrive/kestrel/kestrel.c
 new file mode 100644
 index 0000000..a4e10a2

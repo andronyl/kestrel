@@ -1,3 +1,6 @@
+xterm picks its terminal and process-group code per system.  Kestrel
+has POSIX termios, posix_openpt/grantpt/ptsname, setsid and setpgid.
+
 diff -ruN xterm-398.orig/main.c xterm-398/main.c
 --- a/main.c	2026-11-30 22:35:49.102670631 +0000
 +++ b/main.c	2026-11-30 22:38:40.897482721 +0000
