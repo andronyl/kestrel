@@ -62,6 +62,9 @@
 /* ioctls on sockets (and other descriptors) */
 #define FIONREAD	0x541b
 #define FIONBIO		0x5421
+#define FIONCLEX	0x5450
+#define FIOCLEX		0x5451
+#define SIOCGIFCONF	0x8912	/* list network interfaces: there are none */
 
 struct __k_iovec {
 	void		*iov_base;

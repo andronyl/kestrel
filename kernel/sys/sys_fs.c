@@ -3,6 +3,7 @@
 #include <sys.h>
 #include <vfs.h>
 
+#include <abi/socket.h>
 #include <abi/statvfs.h>
 
 
@@ -238,6 +239,30 @@ long sys_ioctl(int fd, unsigned long req, void *arg)
 
 	if (!f)
 		return -EBADF;
+
+	/* Requests that mean the same for every kind of file. */
+	int v;
+	switch (req) {
+	case FIONBIO:
+		if (copy_from_user(&v, arg, sizeof(v)))
+			return -EFAULT;
+		if (v)
+			f->flags |= O_NONBLOCK;
+		else
+			f->flags &= ~O_NONBLOCK;
+		return 0;
+	case FIOCLEX:
+	case FIONCLEX:
+		current->fdt->flags[fd] = req == FIOCLEX ? FD_CLOEXEC : 0;
+		return 0;
+	case FIONREAD:
+		if (S_ISREG(f->inode->mode)) {
+			off_t left = f->inode->size - f->offset;
+			v = left > 0 ? (left > 0x7fffffff ? 0x7fffffff : left) : 0;
+			return copy_to_user(arg, &v, sizeof(v));
+		}
+		break;
+	}
 	if (!f->fops || !f->fops->ioctl)
 		return -ENOTTY;
 	return f->fops->ioctl(f, req, arg);

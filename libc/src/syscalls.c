@@ -475,3 +475,6 @@ int sched_get_priority_max(int policy) { (void)policy; return 0; }
 int sched_get_priority_min(int policy) { (void)policy; return 0; }
 
 int getpagesize(void) { return 4096; }
+
+/* The System V spelling of setpgid(0, 0). */
+pid_t setpgrp(void) { return setpgid(0, 0); }

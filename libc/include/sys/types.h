@@ -23,6 +23,12 @@ typedef long		suseconds_t;
 typedef long		clock_t;
 typedef unsigned	id_t;
 
+typedef char		*caddr_t;	/* BSD: a core address */
+typedef unsigned char	u_char;
+typedef unsigned short	u_short;
+typedef unsigned int	u_int;
+typedef unsigned long	u_long;
+
 /* Threads: <pthread.h> has the details. */
 typedef struct __pthread *pthread_t;
 typedef unsigned pthread_key_t;

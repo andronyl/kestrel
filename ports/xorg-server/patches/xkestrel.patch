@@ -1,0 +1,702 @@
+diff --git a/hw/kdrive/kestrel/kestrel.c b/hw/kdrive/kestrel/kestrel.c
+new file mode 100644
+index 0000000..59f1dc7
+--- /dev/null
++++ b/hw/kdrive/kestrel/kestrel.c
+@@ -0,0 +1,318 @@
++/*
++ * Xkestrel: the X server for Kestrel.
++ *
++ * The screen is Kestrel's frame buffer device (/dev/fb0), mapped into the
++ * server and drawn by fb.  While the server runs, the console is in
++ * graphics mode (KDSETMODE on /dev/console); the kernel puts it back in
++ * text mode when the server exits, even if it crashes, because that
++ * happens when the console descriptor is closed.
++ *
++ * Copyright (c) 2026 The Kestrel authors
++ *
++ * Permission to use, copy, modify, distribute, and sell this software and
++ * its documentation for any purpose is hereby granted without fee,
++ * provided that the above copyright notice appear in all copies and that
++ * both that copyright notice and this permission notice appear in
++ * supporting documentation.  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
++ * WARRANTY OF ANY KIND.
++ */
++#ifdef HAVE_DIX_CONFIG_H
++#include <dix-config.h>
++#endif
++
++#include <errno.h>
++#include <fcntl.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/kd.h>
++#include <sys/mman.h>
++#include <unistd.h>
++#include <linux/fb.h>
++
++#include "kdrive.h"
++#include "kestrel.h"
++#include "fb.h"
++#ifdef RANDR
++#include "randrstr.h"
++#endif
++
++#define FB_DEVICE	"/dev/fb0"
++#define CONSOLE		"/dev/console"
++
++typedef struct {
++	int		fd;
++	int		console;
++	struct fb_var_screeninfo var;
++	struct fb_fix_screeninfo fix;
++	char		*map;
++	size_t		map_len;
++} KestrelPriv;
++
++static Bool
++kestrelCardInit(KdCardInfo *card)
++{
++	KestrelPriv *priv = calloc(1, sizeof(*priv));
++
++	if (!priv)
++		return FALSE;
++	priv->fd = open(FB_DEVICE, O_RDWR | O_CLOEXEC);
++	if (priv->fd < 0) {
++		ErrorF("Xkestrel: cannot open %s: %s\n", FB_DEVICE,
++		    strerror(errno));
++		free(priv);
++		return FALSE;
++	}
++	if (ioctl(priv->fd, FBIOGET_VSCREENINFO, &priv->var) < 0) {
++		ErrorF("Xkestrel: FBIOGET_VSCREENINFO: %s\n", strerror(errno));
++		close(priv->fd);
++		free(priv);
++		return FALSE;
++	}
++	priv->console = -1;
++	card->driver = priv;
++	return TRUE;
++}
++
++/* Set the mode the -screen option asked for, if any, and map the screen. */
++static Bool
++kestrelScreenInit(KdScreenInfo *screen)
++{
++	KestrelPriv *priv = screen->card->driver;
++	struct fb_var_screeninfo var = priv->var;
++
++	if (screen->width > 0 && screen->height > 0) {
++		var.xres = var.xres_virtual = screen->width;
++		var.yres = var.yres_virtual = screen->height;
++		var.xoffset = var.yoffset = 0;
++	}
++	var.bits_per_pixel = 32;
++	var.activate = FB_ACTIVATE_NOW;
++	if (ioctl(priv->fd, FBIOPUT_VSCREENINFO, &var) < 0)
++		ErrorF("Xkestrel: cannot set %ux%u, keeping %ux%u\n",
++		    var.xres, var.yres, priv->var.xres, priv->var.yres);
++	if (ioctl(priv->fd, FBIOGET_VSCREENINFO, &priv->var) < 0 ||
++	    ioctl(priv->fd, FBIOGET_FSCREENINFO, &priv->fix) < 0) {
++		ErrorF("Xkestrel: cannot read the screen mode: %s\n",
++		    strerror(errno));
++		return FALSE;
++	}
++	if (priv->var.bits_per_pixel != 32) {
++		ErrorF("Xkestrel: needs a 32-bit frame buffer\n");
++		return FALSE;
++	}
++
++	priv->map_len = priv->fix.smem_len;
++	priv->map = mmap(NULL, priv->map_len, PROT_READ | PROT_WRITE,
++	    MAP_SHARED, priv->fd, 0);
++	if (priv->map == MAP_FAILED) {
++		ErrorF("Xkestrel: cannot map the frame buffer: %s\n",
++		    strerror(errno));
++		return FALSE;
++	}
++
++	screen->width = priv->var.xres;
++	screen->height = priv->var.yres;
++	screen->rate = 60;
++	screen->softCursor = TRUE;	/* no hardware cursor */
++	screen->fb.frameBuffer = (CARD8 *)priv->map;
++	screen->fb.depth = 24;
++	screen->fb.bitsPerPixel = 32;
++	screen->fb.byteStride = priv->fix.line_length;
++	screen->fb.pixelStride = priv->fix.line_length / 4;
++	screen->fb.visuals = 1 << TrueColor;
++	screen->fb.redMask = 0xff0000;
++	screen->fb.greenMask = 0x00ff00;
++	screen->fb.blueMask = 0x0000ff;
++	screen->fb.shadow = FALSE;
++	return TRUE;
++}
++
++static Bool
++kestrelCreateColormap(ColormapPtr pmap)
++{
++	return fbInitializeColormap(pmap);
++}
++
++static Bool
++kestrelInitScreen(ScreenPtr pScreen)
++{
++	pScreen->CreateColormap = kestrelCreateColormap;
++	return TRUE;
++}
++
++#ifdef RANDR
++/* One fixed mode: report it, and refuse to change it. */
++static Bool
++kestrelRandRGetInfo(ScreenPtr pScreen, Rotation *rotations)
++{
++	KdScreenPriv(pScreen);
++	KdScreenInfo *screen = pScreenPriv->screen;
++	RRScreenSizePtr size;
++
++	*rotations = RR_Rotate_0;
++	size = RRRegisterSize(pScreen, screen->width, screen->height,
++	    screen->width_mm, screen->height_mm);
++	RRSetCurrentConfig(pScreen, RR_Rotate_0, 0, size);
++	return TRUE;
++}
++
++static Bool
++kestrelRandRSetConfig(ScreenPtr pScreen, Rotation randr, int rate,
++    RRScreenSizePtr size)
++{
++	KdScreenPriv(pScreen);
++	KdScreenInfo *screen = pScreenPriv->screen;
++
++	return randr == RR_Rotate_0 && size->width == screen->width &&
++	    size->height == screen->height;
++}
++#endif
++
++static Bool
++kestrelFinishInitScreen(ScreenPtr pScreen)
++{
++#ifdef RANDR
++	rrScrPrivPtr rp;
++
++	if (!RRScreenInit(pScreen))
++		return FALSE;
++	rp = rrGetScrPriv(pScreen);
++	rp->rrGetInfo = kestrelRandRGetInfo;
++	rp->rrSetConfig = kestrelRandRSetConfig;
++#endif
++	return TRUE;
++}
++
++static Bool
++kestrelCreateResources(ScreenPtr pScreen)
++{
++	KdScreenPriv(pScreen);
++	KestrelPriv *priv = pScreenPriv->card->driver;
++
++	/* Everything is ready to draw: show the frame buffer. */
++	if (priv->console < 0) {
++		priv->console = open(CONSOLE, O_RDWR | O_NOCTTY | O_CLOEXEC);
++		if (priv->console < 0 ||
++		    ioctl(priv->console, KDSETMODE, KD_GRAPHICS) < 0) {
++			ErrorF("Xkestrel: cannot put the console in graphics "
++			    "mode: %s\n", strerror(errno));
++			return FALSE;
++		}
++	}
++	return TRUE;
++}
++
++static void
++kestrelScreenFini(KdScreenInfo *screen)
++{
++	KestrelPriv *priv = screen->card->driver;
++
++	if (priv->map && priv->map != MAP_FAILED)
++		munmap(priv->map, priv->map_len);
++	priv->map = NULL;
++}
++
++static void
++kestrelCardFini(KdCardInfo *card)
++{
++	KestrelPriv *priv = card->driver;
++
++	if (priv->console >= 0) {
++		ioctl(priv->console, KDSETMODE, KD_TEXT);
++		close(priv->console);
++	}
++	close(priv->fd);
++	free(priv);
++	card->driver = NULL;
++}
++
++static KdCardFuncs kestrelFuncs = {
++	.cardinit = kestrelCardInit,
++	.scrinit = kestrelScreenInit,
++	.initScreen = kestrelInitScreen,
++	.finishInitScreen = kestrelFinishInitScreen,
++	.createRes = kestrelCreateResources,
++	.scrfini = kestrelScreenFini,
++	.cardfini = kestrelCardFini,
++};
++
++int
++main(int argc, char *argv[], char *envp[])
++{
++	return dix_main(argc, argv, envp);
++}
++
++void
++InitCard(char *name)
++{
++	KdCardInfoAdd(&kestrelFuncs, 0);
++}
++
++void
++InitOutput(ScreenInfo *pScreenInfo, int argc, char **argv)
++{
++	KdInitOutput(pScreenInfo, argc, argv);
++}
++
++void
++InitInput(int argc, char **argv)
++{
++	KdKeyboardInfo *ki;
++	KdPointerInfo *pi;
++
++	KdAddKeyboardDriver(&KestrelKeyboardDriver);
++	KdAddPointerDriver(&KestrelMouseDriver);
++
++	ki = KdNewKeyboard();
++	if (!ki)
++		FatalError("Xkestrel: cannot create the keyboard\n");
++	ki->driver = &KestrelKeyboardDriver;
++	KdAddKeyboard(ki);
++
++	pi = KdNewPointer();
++	if (!pi)
++		FatalError("Xkestrel: cannot create the pointer\n");
++	pi->driver = &KestrelMouseDriver;
++	KdAddPointer(pi);
++
++	KdInitInput();
++}
++
++void
++CloseInput(void)
++{
++	KdCloseInput();
++}
++
++#if INPUTTHREAD
++void
++ddxInputThreadInit(void)
++{
++}
++#endif
++
++#ifdef DDXBEFORERESET
++void
++ddxBeforeReset(void)
++{
++}
++#endif
++
++void
++ddxUseMsg(void)
++{
++	KdUseMsg();
++	ErrorF("\nXkestrel draws on %s and reads /dev/kbd and /dev/mouse.\n"
++	    "-screen WIDTHxHEIGHT sets the resolution.\n\n", FB_DEVICE);
++}
++
++int
++ddxProcessArgument(int argc, char **argv, int i)
++{
++	return KdProcessArgument(argc, argv, i);
++}
++
++void
++OsVendorInit(void)
++{
++}
+diff --git a/hw/kdrive/kestrel/kestrel.h b/hw/kdrive/kestrel/kestrel.h
+new file mode 100644
+index 0000000..6c9bb25
+--- /dev/null
++++ b/hw/kdrive/kestrel/kestrel.h
+@@ -0,0 +1,19 @@
++/*
++ * Xkestrel: the X server for Kestrel.
++ *
++ * Copyright (c) 2026 The Kestrel authors
++ *
++ * Permission to use, copy, modify, distribute, and sell this software and
++ * its documentation for any purpose is hereby granted without fee,
++ * provided that the above copyright notice appear in all copies and that
++ * both that copyright notice and this permission notice appear in
++ * supporting documentation.  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
++ * WARRANTY OF ANY KIND.
++ */
++#ifndef KESTREL_H
++#define KESTREL_H
++
++extern KdKeyboardDriver KestrelKeyboardDriver;
++extern KdPointerDriver KestrelMouseDriver;
++
++#endif
+diff --git a/hw/kdrive/kestrel/kestrelinput.c b/hw/kdrive/kestrel/kestrelinput.c
+new file mode 100644
+index 0000000..b7e3154
+--- /dev/null
++++ b/hw/kdrive/kestrel/kestrelinput.c
+@@ -0,0 +1,285 @@
++/*
++ * Xkestrel input: the keyboard and the mouse.
++ *
++ * /dev/kbd gives raw PS/2 scan codes (set 1).  They are translated to the
++ * key numbers that the "evdev" XKB keycodes describe, which are the scan
++ * codes themselves for the original 83 keys; keys sent with an 0xe0 or
++ * 0xe1 prefix get numbers of their own.  kdrive adds 8 to make X
++ * keycodes.
++ *
++ * /dev/mouse gives four-byte PS/2 packets: buttons and movement, then
++ * the wheel.
++ *
++ * Copyright (c) 2026 The Kestrel authors
++ *
++ * Permission to use, copy, modify, distribute, and sell this software and
++ * its documentation for any purpose is hereby granted without fee,
++ * provided that the above copyright notice appear in all copies and that
++ * both that copyright notice and this permission notice appear in
++ * supporting documentation.  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
++ * WARRANTY OF ANY KIND.
++ */
++#ifdef HAVE_DIX_CONFIG_H
++#include <dix-config.h>
++#endif
++
++#include <errno.h>
++#include <fcntl.h>
++#include <stdint.h>
++#include <string.h>
++#include <unistd.h>
++
++#include "kdrive.h"
++#include "kestrel.h"
++
++#define KBD_DEVICE	"/dev/kbd"
++#define MOUSE_DEVICE	"/dev/mouse"
++
++/* Keyboard */
++
++/* Keys whose scan codes come after 0xe0, as evdev key numbers. */
++static const unsigned char extended[128] = {
++	[0x1c] = 96,	/* keypad Enter */
++	[0x1d] = 97,	/* right Ctrl */
++	[0x20] = 113,	/* Mute */
++	[0x2e] = 114,	/* Volume Down */
++	[0x30] = 115,	/* Volume Up */
++	[0x35] = 98,	/* keypad / */
++	[0x37] = 99,	/* Print Screen */
++	[0x38] = 100,	/* right Alt (AltGr) */
++	[0x46] = 119,	/* Ctrl+Break */
++	[0x47] = 102,	/* Home */
++	[0x48] = 103,	/* Up */
++	[0x49] = 104,	/* Page Up */
++	[0x4b] = 105,	/* Left */
++	[0x4d] = 106,	/* Right */
++	[0x4f] = 107,	/* End */
++	[0x50] = 108,	/* Down */
++	[0x51] = 109,	/* Page Down */
++	[0x52] = 110,	/* Insert */
++	[0x53] = 111,	/* Delete */
++	[0x5b] = 125,	/* left Windows */
++	[0x5c] = 126,	/* right Windows */
++	[0x5d] = 127,	/* Menu */
++	[0x5e] = 116,	/* Power */
++	[0x5f] = 142,	/* Sleep */
++};
++
++typedef struct {
++	int	fd;
++	int	prefix;		/* 0, 0xe0, or 0xe1 with bytes still to skip */
++	int	skip;
++} KbdPriv;
++
++static void
++kbdRead(int fd, int ready, void *closure)
++{
++	KdKeyboardInfo *ki = closure;
++	KbdPriv *kp = ki->driverPrivate;
++	unsigned char buf[64];
++	ssize_t n;
++
++	while ((n = read(fd, buf, sizeof(buf))) > 0) {
++		for (ssize_t i = 0; i < n; i++) {
++			unsigned char sc = buf[i];
++			int code;
++
++			if (kp->skip > 0) {
++				/* The rest of Pause's six-byte sequence. */
++				kp->skip--;
++				continue;
++			}
++			if (sc == 0xe0) {
++				kp->prefix = 0xe0;
++				continue;
++			}
++			if (sc == 0xe1) {
++				/* Pause: e1 1d 45 e1 9d c5, press only. */
++				kp->skip = 5;
++				KdEnqueueKeyboardEvent(ki, 119, FALSE);
++				KdEnqueueKeyboardEvent(ki, 119, TRUE);
++				continue;
++			}
++			if (kp->prefix == 0xe0) {
++				kp->prefix = 0;
++				code = extended[sc & 0x7f];
++				/* e0 2a / e0 36: shift fakery around keys. */
++				if (!code)
++					continue;
++			} else {
++				code = sc & 0x7f;
++				if (code == 0x54)
++					code = 99;	/* Alt+Print Screen */
++			}
++			KdEnqueueKeyboardEvent(ki, code, (sc & 0x80) != 0);
++		}
++	}
++}
++
++static Status
++kbdInit(KdKeyboardInfo *ki)
++{
++	if (!ki->name)
++		ki->name = strdup("Kestrel keyboard");
++	ki->minScanCode = 0;
++	ki->maxScanCode = 247;
++	return Success;
++}
++
++static Status
++kbdEnable(KdKeyboardInfo *ki)
++{
++	KbdPriv *kp = calloc(1, sizeof(*kp));
++
++	if (!kp)
++		return BadAlloc;
++	kp->fd = open(KBD_DEVICE, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
++	if (kp->fd < 0) {
++		ErrorF("Xkestrel: cannot open %s: %s\n", KBD_DEVICE,
++		    strerror(errno));
++		free(kp);
++		return BadMatch;
++	}
++	ki->driverPrivate = kp;
++	SetNotifyFd(kp->fd, kbdRead, X_NOTIFY_READ, ki);
++	return Success;
++}
++
++static void
++kbdDisable(KdKeyboardInfo *ki)
++{
++	KbdPriv *kp = ki->driverPrivate;
++
++	if (!kp)
++		return;
++	RemoveNotifyFd(kp->fd);
++	close(kp->fd);
++	free(kp);
++	ki->driverPrivate = NULL;
++}
++
++static void
++kbdLeds(KdKeyboardInfo *ki, int leds)
++{
++}
++
++static void
++kbdBell(KdKeyboardInfo *ki, int volume, int pitch, int duration)
++{
++}
++
++KdKeyboardDriver KestrelKeyboardDriver = {
++	.name = "kestrel",
++	.Init = kbdInit,
++	.Enable = kbdEnable,
++	.Leds = kbdLeds,
++	.Bell = kbdBell,
++	.Disable = kbdDisable,
++};
++
++/* Mouse */
++
++typedef struct {
++	int		fd;
++	unsigned char	packet[4];
++	int		have;
++} MousePriv;
++
++static void
++mouseButtons(KdPointerInfo *pi, unsigned long buttons, int dx, int dy)
++{
++	KdEnqueuePointerEvent(pi, KD_MOUSE_DELTA | buttons, dx, dy, 0);
++}
++
++static void
++mousePacket(KdPointerInfo *pi, const unsigned char *p)
++{
++	unsigned long buttons = 0;
++	int dx, dy, dz;
++
++	/* Overflowed movement is meaningless: drop it. */
++	if (p[0] & 0xc0)
++		return;
++	if (p[0] & 0x01)
++		buttons |= KD_BUTTON_1;
++	if (p[0] & 0x04)
++		buttons |= KD_BUTTON_2;
++	if (p[0] & 0x02)
++		buttons |= KD_BUTTON_3;
++	dx = p[1] - ((p[0] << 4) & 0x100);
++	dy = p[2] - ((p[0] << 3) & 0x100);
++	dz = (signed char)p[3];
++
++	/* PS/2 counts y upwards; X counts it downwards. */
++	mouseButtons(pi, buttons, dx, -dy);
++
++	/* Each wheel step is a click of button 4 (up) or 5 (down). */
++	while (dz) {
++		unsigned long wheel = dz < 0 ? KD_BUTTON_4 : KD_BUTTON_5;
++		mouseButtons(pi, buttons | wheel, 0, 0);
++		mouseButtons(pi, buttons, 0, 0);
++		dz += dz < 0 ? 1 : -1;
++	}
++}
++
++static void
++mouseRead(int fd, int ready, void *closure)
++{
++	KdPointerInfo *pi = closure;
++	MousePriv *mp = pi->driverPrivate;
++	unsigned char buf[64];
++	ssize_t n;
++
++	while ((n = read(fd, buf, sizeof(buf))) > 0)
++		for (ssize_t i = 0; i + 4 <= n; i += 4)
++			mousePacket(pi, buf + i);
++}
++
++static Status
++mouseInit(KdPointerInfo *pi)
++{
++	if (!pi->name)
++		pi->name = strdup("Kestrel mouse");
++	pi->nButtons = 5;
++	pi->nAxes = 3;
++	return Success;
++}
++
++static Status
++mouseEnable(KdPointerInfo *pi)
++{
++	MousePriv *mp = calloc(1, sizeof(*mp));
++
++	if (!mp)
++		return BadAlloc;
++	mp->fd = open(MOUSE_DEVICE, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
++	if (mp->fd < 0) {
++		ErrorF("Xkestrel: cannot open %s: %s\n", MOUSE_DEVICE,
++		    strerror(errno));
++		free(mp);
++		return BadMatch;
++	}
++	pi->driverPrivate = mp;
++	SetNotifyFd(mp->fd, mouseRead, X_NOTIFY_READ, pi);
++	return Success;
++}
++
++static void
++mouseDisable(KdPointerInfo *pi)
++{
++	MousePriv *mp = pi->driverPrivate;
++
++	if (!mp)
++		return;
++	RemoveNotifyFd(mp->fd);
++	close(mp->fd);
++	free(mp);
++	pi->driverPrivate = NULL;
++}
++
++KdPointerDriver KestrelMouseDriver = {
++	.name = "kestrel",
++	.Init = mouseInit,
++	.Enable = mouseEnable,
++	.Disable = mouseDisable,
++};
+diff --git a/hw/kdrive/kestrel/meson.build b/hw/kdrive/kestrel/meson.build
+new file mode 100644
+index 0000000..2e6120c
+--- /dev/null
++++ b/hw/kdrive/kestrel/meson.build
+@@ -0,0 +1,21 @@
++xkestrel_server = executable(
++    'Xkestrel',
++    ['kestrel.c', 'kestrelinput.c'],
++    include_directories: [
++        inc,
++        include_directories('../src')
++    ],
++    dependencies: common_dep,
++    link_with: [
++        libxserver_main,
++        kdrive,
++        libxserver_fb,
++        libxserver,
++        libxserver_config,
++        libxserver_xkb_stubs,
++        libxserver_xi_stubs,
++        libxserver_glx,
++        libglxvnd,
++    ],
++    install: true,
++)
+diff --git a/hw/kdrive/meson.build b/hw/kdrive/meson.build
+index 16341e2..d7fc7e4 100644
+--- a/hw/kdrive/meson.build
++++ b/hw/kdrive/meson.build
+@@ -1,2 +1,7 @@
+ subdir('src')
+-subdir('ephyr')
++if get_option('xephyr')
++    subdir('ephyr')
++endif
++if get_option('xkestrel')
++    subdir('kestrel')
++endif
+diff --git a/hw/meson.build b/hw/meson.build
+index f8bd28a..6f5c930 100644
+--- a/hw/meson.build
++++ b/hw/meson.build
+@@ -1,4 +1,4 @@
+-if get_option('xephyr')
++if get_option('xephyr') or get_option('xkestrel')
+     subdir('kdrive')
+ endif
+ 
+diff --git a/meson_options.txt b/meson_options.txt
+index 536e15d..393fcf1 100644
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -1,5 +1,7 @@
+ option('xorg', type: 'combo', choices: ['true', 'false', 'auto'], value: 'auto',
+        description: 'Enable Xorg X Server')
++option('xkestrel', type: 'boolean', value: false,
++       description: 'Build Xkestrel server (Kestrel frame buffer and input)')
+ option('xephyr', type: 'boolean', value: false,
+        description: 'Enable Xephyr nested X server')
+ option('glamor', type: 'combo', choices: ['true', 'false', 'auto'], value: 'auto',

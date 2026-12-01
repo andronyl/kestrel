@@ -6,7 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#define DEFAULT_PATH	"/bin:/usr/bin"
+#define DEFAULT_PATH	"/bin:/usr/bin:/sbin:/usr/sbin"
 
 int execv(const char *path, char *const argv[])
 {

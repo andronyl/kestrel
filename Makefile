@@ -168,13 +168,22 @@ ports: sysroot
 
 ROOTFS	:= $(shell find rootfs -type f 2>/dev/null)
 
+# Ports go in without what is only for building: headers, static
+# libraries, pkg-config files, documentation, message catalogues.
+PORTS_EXCLUDE := ./usr/include ./usr/lib/pkgconfig ./usr/share/pkgconfig \
+	./usr/share/man ./usr/share/doc ./usr/share/info ./usr/share/aclocal \
+	./usr/share/gtk-doc ./usr/share/locale ./usr/share/xcb ./usr/lib/cmake \
+	'./usr/lib/python3*' '*.a'
+
 $(B)/initrd.tar: $(UPROGS) $(TPROGS) $(ROOTFS) $(TSCRIPTS) $(B)/libc.so \
-    $(wildcard $(B)/ports-root/bin/*)
+    $(wildcard $(B)/ports-root/var/db/ports/*)
 	@mkdir -p $(B)/root/test/sh $(B)/root/lib
 	cp $(B)/libc.so $(B)/root/lib/libc.so
 	ln -sf libc.so $(B)/root/lib/ld-kestrel.so.1
 	cp -R rootfs/. $(B)/root/
-	if [ -d $(B)/ports-root ]; then cp -R $(B)/ports-root/. $(B)/root/; fi
+	if [ -d $(B)/ports-root ]; then \
+		tar -C $(B)/ports-root $(PORTS_EXCLUDE:%=--exclude=%) -cf - . | \
+		    tar -C $(B)/root -xf -; fi
 	ln -f $(B)/root/bin/chown $(B)/root/bin/chgrp
 	cp tests/sh/run tests/sh/lib.sh $(B)/root/test/
 	cp $(filter-out %/run %/lib.sh,$(TSCRIPTS)) $(B)/root/test/sh/

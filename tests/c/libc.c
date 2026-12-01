@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* The C library: formatting, conversions, sorting, regex, time. */
 #include <arpa/inet.h>
+#include <sha1.h>
 #include <fnmatch.h>
 #include <limits.h>
 #include <math.h>
@@ -400,6 +401,44 @@ static void test_stdio(void)
 	unlink(path);
 }
 
+static void test_sha1(void)
+{
+	static const struct { const char *in; const char *hex; } v[] = {
+		{ "", "da39a3ee5e6b4b0d3255bfef95601890afd80709" },
+		{ "abc", "a9993e364706816aba3e25717850c26c9cd0d89d" },
+		{ "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+		  "84983e441c3bd26ebaae4aa1f95129e5e54670f1" },
+	};
+	int ok = 1;
+
+	for (size_t i = 0; i < sizeof(v) / sizeof(v[0]); i++) {
+		SHA1_CTX c;
+		uint8_t d[20];
+		char hex[41];
+		SHA1Init(&c);
+		/* In two pieces, to exercise the buffering. */
+		size_t n = strlen(v[i].in);
+		SHA1Update(&c, v[i].in, n / 2);
+		SHA1Update(&c, v[i].in + n / 2, n - n / 2);
+		SHA1Final(d, &c);
+		for (int j = 0; j < 20; j++)
+			sprintf(hex + 2 * j, "%02x", d[j]);
+		ok &= strcmp(hex, v[i].hex) == 0;
+	}
+	CHECK(ok, "SHA-1 test vectors (FIPS 180-4)");
+
+	SHA1_CTX c;
+	uint8_t d[20];
+	char block[1000];
+	memset(block, 'a', sizeof(block));
+	SHA1Init(&c);
+	for (int i = 0; i < 1000; i++)
+		SHA1Update(&c, block, sizeof(block));
+	SHA1Final(d, &c);
+	CHECK(d[0] == 0x34 && d[1] == 0xaa && d[19] == 0x6f,
+	    "SHA-1 of a million 'a's");
+}
+
 static void test_inet(void)
 {
 	unsigned char a[16];
@@ -427,6 +466,7 @@ int main(void)
 	test_math();
 	test_bessel();
 	test_inet();
+	test_sha1();
 	test_scanf();
 	test_conversions();
 	test_sort();

@@ -17,6 +17,7 @@
 #include <x86.h>
 
 #include <abi/poll.h>
+#include <abi/socket.h>
 
 #define SLOT_EOL	0x100	/* this slot ends a line */
 #define SLOT_EOF	0x200	/* end-of-file marker carrying no data */
@@ -571,6 +572,10 @@ int tty_ioctl(struct file *f, unsigned long req, void *arg)
 		if (p->ctty != tty || !tty->sid)
 			return -ENOTTY;
 		return copy_to_user(arg, &tty->sid, sizeof(pid_t));
+	case FIONREAD: {
+		int n = rb_count(tty);
+		return copy_to_user(arg, &n, sizeof(n));
+	}
 	case TIOCGWINSZ:
 		return copy_to_user(arg, &tty->winsize, sizeof(tty->winsize));
 	case TIOCSWINSZ: {

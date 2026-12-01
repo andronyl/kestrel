@@ -8,6 +8,7 @@
 #include <vfs.h>
 
 #include <abi/poll.h>
+#include <abi/socket.h>
 
 #define PIPE_SIZE	8192
 #define PIPE_BUF	4096	/* writes up to this size are atomic */
@@ -218,7 +219,18 @@ static int fifo_open(struct inode *ino, struct file *f)
 	return err;
 }
 
+static int pipe_ioctl(struct file *f, unsigned long req, void *arg)
+{
+	struct pipe *p = f->priv;
+
+	if (req != FIONREAD)
+		return -ENOTTY;
+	int n = p ? (int)p->count : 0;
+	return copy_to_user(arg, &n, sizeof(n));
+}
+
 static const struct file_ops pipe_fops = {
+	.ioctl = pipe_ioctl,
 	.read = pipe_read,
 	.write = pipe_write,
 	.release = pipe_release,
@@ -226,6 +238,7 @@ static const struct file_ops pipe_fops = {
 };
 
 static const struct file_ops fifo_fops = {
+	.ioctl = pipe_ioctl,
 	.open = fifo_open,
 	.read = pipe_read,
 	.write = pipe_write,

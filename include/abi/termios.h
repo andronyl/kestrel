@@ -22,7 +22,11 @@ typedef __k_uint32	__k_speed_t;
 #define VSTOP		9
 #define VSUSP		10
 #define VEOL		11
+#define VREPRINT	12
+#define VDISCARD	13
 #define VWERASE		14
+#define VLNEXT		15
+#define VEOL2		16
 
 /* c_iflag */
 #define IGNBRK		0000001
@@ -37,6 +41,8 @@ typedef __k_uint32	__k_speed_t;
 #define IXON		0002000
 #define IXANY		0004000
 #define IXOFF		0010000
+#define IMAXBEL		0020000
+#define IUTF8		0040000
 
 /* c_oflag */
 #define OPOST		0000001
@@ -44,6 +50,35 @@ typedef __k_uint32	__k_speed_t;
 #define OCRNL		0000010
 #define ONOCR		0000020
 #define ONLRET		0000040
+/*
+ * Output delays: accepted and reported, but the terminal driver adds
+ * no delays.
+ */
+#define OFILL		0000100
+#define OFDEL		0000200
+#define NLDLY		0000400
+#define NL0		0000000
+#define NL1		0000400
+#define CRDLY		0003000
+#define CR0		0000000
+#define CR1		0001000
+#define CR2		0002000
+#define CR3		0003000
+#define TABDLY		0014000
+#define TAB0		0000000
+#define TAB1		0004000
+#define TAB2		0010000
+#define TAB3		0014000
+#define XTABS		TAB3
+#define BSDLY		0020000
+#define BS0		0000000
+#define BS1		0020000
+#define VTDLY		0040000
+#define VT0		0000000
+#define VT1		0040000
+#define FFDLY		0100000
+#define FF0		0000000
+#define FF1		0100000
 
 /* c_cflag */
 #define CSIZE		0000060
@@ -57,6 +92,8 @@ typedef __k_uint32	__k_speed_t;
 #define PARODD		0001000
 #define HUPCL		0002000
 #define CLOCAL		0004000
+#define CBAUD		0010017
+#define CRTSCTS		020000000000
 
 /* c_lflag */
 #define ISIG		0000001
@@ -67,12 +104,35 @@ typedef __k_uint32	__k_speed_t;
 #define ECHONL		0000100
 #define NOFLSH		0000200
 #define TOSTOP		0000400
+#define ECHOCTL		0001000
+#define ECHOPRT		0002000
+#define ECHOKE		0004000
+#define FLUSHO		0010000
+#define PENDIN		0040000
 #define IEXTEN		0100000
 
+/* Line speeds: recorded, since there is no real line to set. */
 #define B0		0
+#define B50		1
+#define B75		2
+#define B110		3
+#define B134		4
+#define B150		5
+#define B200		6
+#define B300		7
+#define B600		8
+#define B1200		9
+#define B1800		10
+#define B2400		11
+#define B4800		12
 #define B9600		13
+#define B19200		14
 #define B38400		15
+#define EXTA		B19200
+#define EXTB		B38400
+#define B57600		4097
 #define B115200		4098
+#define B230400		4099
 
 #define TCSANOW		0
 #define TCSADRAIN	1

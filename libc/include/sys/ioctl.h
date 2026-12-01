@@ -2,6 +2,7 @@
 #ifndef _SYS_IOCTL_H
 #define _SYS_IOCTL_H
 
+#include <abi/socket.h>
 #include <abi/termios.h>
 #include <bits/winsize.h>
 

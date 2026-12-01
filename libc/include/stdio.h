@@ -38,6 +38,8 @@ FILE *freopen(const char *restrict path, const char *restrict mode,
 int fclose(FILE *f);
 int fflush(FILE *f);
 int setvbuf(FILE *restrict f, char *restrict buf, int mode, size_t size);
+void setlinebuf(FILE *f);
+void setbuffer(FILE *f, char *buf, size_t size);
 void setbuf(FILE *restrict f, char *restrict buf);
 FILE *popen(const char *command, const char *mode);
 int pclose(FILE *f);
@@ -82,6 +84,10 @@ int vasprintf(char **restrict s, const char *restrict fmt, va_list ap);
 
 int sscanf(const char *restrict s, const char *restrict fmt, ...);
 int vsscanf(const char *restrict s, const char *restrict fmt, va_list ap);
+int fscanf(FILE *restrict f, const char *restrict fmt, ...);
+int vfscanf(FILE *restrict f, const char *restrict fmt, va_list ap);
+int scanf(const char *restrict fmt, ...);
+int vscanf(const char *restrict fmt, va_list ap);
 
 int fseek(FILE *f, long off, int whence);
 int fseeko(FILE *f, off_t off, int whence);

@@ -1002,6 +1002,11 @@ static int sock_ioctl(struct file *f, unsigned long req, void *arg)
 		else
 			n = s->rx_head ? (int)s->rx_head->len : 0;
 		return copy_to_user(arg, &n, sizeof(n));
+	case SIOCGIFCONF: {
+		/* struct ifconf: no network interfaces, so a length of 0. */
+		int len = 0;
+		return copy_to_user(arg, &len, sizeof(len));
+	}
 	case FIONBIO:
 		if (copy_from_user(&n, arg, sizeof(n)))
 			return -EFAULT;

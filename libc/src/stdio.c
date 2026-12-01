@@ -880,3 +880,14 @@ int asprintf(char **restrict s, const char *restrict fmt, ...)
 	va_end(ap);
 	return n;
 }
+
+/* BSD shorthands for setvbuf(). */
+void setlinebuf(FILE *f)
+{
+	setvbuf(f, NULL, _IOLBF, 0);
+}
+
+void setbuffer(FILE *f, char *buf, size_t size)
+{
+	setvbuf(f, buf, buf ? _IOFBF : _IONBF, size);
+}

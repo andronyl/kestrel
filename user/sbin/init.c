@@ -105,7 +105,7 @@ int main(void)
 	sigaction(SIGTSTP, &ign, NULL);
 	sigaction(SIGHUP, &ign, NULL);
 
-	setenv("PATH", "/bin:/sbin", 1);
+	setenv("PATH", "/bin:/sbin:/usr/bin:/usr/sbin", 1);
 	setenv("HOME", "/root", 1);
 	setenv("TERM", "vt100", 1);
 	setenv("USER", "root", 1);

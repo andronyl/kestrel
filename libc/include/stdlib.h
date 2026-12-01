@@ -85,4 +85,10 @@ void *aligned_alloc(size_t align, size_t n);
 void *memalign(size_t align, size_t n);
 size_t malloc_usable_size(void *p);
 
+/* Random numbers from the kernel (not cryptographically strong). */
+#include <stdint.h>
+uint32_t arc4random(void);
+void arc4random_buf(void *buf, size_t len);
+uint32_t arc4random_uniform(uint32_t bound);
+
 #endif

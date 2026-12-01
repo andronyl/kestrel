@@ -1,5 +1,5 @@
 # System-wide login shell setup.
-PATH=/bin:/sbin
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
 PS1='$PWD # '
 export PATH PS1
 umask 022

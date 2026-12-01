@@ -7,10 +7,13 @@
 #include <time.h>
 #include <bits/timeval.h>
 
-#define FD_SETSIZE	64
+#define FD_SETSIZE	1024
+
+typedef unsigned long fd_mask;
+#define NFDBITS		(8 * (int)sizeof(fd_mask))
 
 typedef struct {
-	unsigned long	fds_bits[FD_SETSIZE / (8 * sizeof(unsigned long))];
+	fd_mask		fds_bits[FD_SETSIZE / (8 * sizeof(fd_mask))];
 } fd_set;
 
 #define __FD_WORD(fd)	((fd) / (8 * sizeof(unsigned long)))

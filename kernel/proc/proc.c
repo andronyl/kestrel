@@ -159,7 +159,7 @@ void proc_spawn_init(const char *path)
 {
 	static char *const argv[] = { "init", NULL };
 	static char *const envp[] = {
-		"PATH=/bin:/sbin", "HOME=/root", "TERM=vt100", NULL
+		"PATH=/bin:/sbin:/usr/bin:/usr/sbin", "HOME=/root", "TERM=vt100", NULL
 	};
 	struct proc *p = proc_alloc();
 	int err;
