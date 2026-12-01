@@ -10,7 +10,7 @@ build() {
 	gnu_configure --disable-setuid --disable-setgid --without-xft \
 	    --disable-freetype --without-utempter --disable-wide-chars \
 	    --with-tty-group=tty --disable-tek4014 --enable-ansi-color \
-	    --enable-256-color --with-termcap
+	    --enable-256-color --with-termcap --disable-rpath-hack
 	gnu_make
 }
 

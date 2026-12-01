@@ -19,6 +19,7 @@ build() {
 	    -Dxv=false -Dxvmc=false -Ddga=false -Dlibunwind=false \
 	    -Dxcsecurity=false -Dsecure-rpc=false \
 	    -Ddefault_font_path=built-ins \
+	    -Dxkb_dir=/usr/share/X11/xkb -Dxkb_bin_dir=/usr/bin \
 	    -Dxkb_output_dir=/var/lib/xkb -Dlog_dir=/var/log
 }
 

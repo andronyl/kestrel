@@ -1,9 +1,9 @@
 diff --git a/hw/kdrive/kestrel/kestrel.c b/hw/kdrive/kestrel/kestrel.c
 new file mode 100644
-index 0000000..59f1dc7
+index 0000000..a4e10a2
 --- /dev/null
 +++ b/hw/kdrive/kestrel/kestrel.c
-@@ -0,0 +1,318 @@
+@@ -0,0 +1,324 @@
 +/*
 + * Xkestrel: the X server for Kestrel.
 + *
@@ -28,6 +28,7 @@ index 0000000..59f1dc7
 +
 +#include <errno.h>
 +#include <fcntl.h>
++#include <stdlib.h>
 +#include <string.h>
 +#include <sys/ioctl.h>
 +#include <sys/kd.h>
@@ -309,12 +310,17 @@ index 0000000..59f1dc7
 +{
 +	KdUseMsg();
 +	ErrorF("\nXkestrel draws on %s and reads /dev/kbd and /dev/mouse.\n"
-+	    "-screen WIDTHxHEIGHT sets the resolution.\n\n", FB_DEVICE);
++	    "-screen WIDTHxHEIGHT sets the resolution.\n"
++	    "-verbose N shows log messages up to level N.\n\n", FB_DEVICE);
 +}
 +
 +int
 +ddxProcessArgument(int argc, char **argv, int i)
 +{
++	if (!strcmp(argv[i], "-verbose") && i + 1 < argc) {
++		LogSetParameter(XLOG_VERBOSITY, atoi(argv[i + 1]));
++		return 2;
++	}
 +	return KdProcessArgument(argc, argv, i);
 +}
 +
