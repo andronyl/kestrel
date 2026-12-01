@@ -32,7 +32,7 @@ static int next(struct input *in)
 	if (in->s) {
 		c = *in->s ? (unsigned char)*in->s++ : EOF;
 	} else {
-		c = getc(in->f);
+		c = getc_unlocked(in->f);
 	}
 	if (c == EOF)
 		in->eof = true;
@@ -419,8 +419,12 @@ int sscanf(const char *restrict s, const char *restrict fmt, ...)
 int vfscanf(FILE *restrict f, const char *restrict fmt, va_list ap)
 {
 	struct input in = { .f = f };
+	int n;
 
-	return engine(&in, fmt, ap);
+	flockfile(f);
+	n = engine(&in, fmt, ap);
+	funlockfile(f);
+	return n;
 }
 
 int fscanf(FILE *restrict f, const char *restrict fmt, ...)

@@ -4,7 +4,9 @@
 #include <semaphore.h>
 #include <signal.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -203,6 +205,47 @@ static void test_misc(void)
 	CHECK(pthread_rwlock_trywrlock(&rw) == 0, "and a writer gets it after");
 }
 
+/* Streams are locked: lines written by several threads stay whole. */
+static FILE *shared_stream;
+
+static void *stdio_worker(void *arg)
+{
+	int n = (int)(intptr_t)arg;
+
+	for (int i = 0; i < 200; i++)
+		fprintf(shared_stream, "thread %d line %03d %s\n", n, i,
+		    "abcdefghijklmnopqrstuvwxyz");
+	return NULL;
+}
+
+static void test_stdio(void)
+{
+	pthread_t t[4];
+	char line[128];
+	int lines = 0, whole = 1;
+
+	shared_stream = tmpfile();
+	setvbuf(shared_stream, NULL, _IOFBF, 100);	/* split writes often */
+	for (int i = 0; i < 4; i++)
+		pthread_create(&t[i], NULL, stdio_worker, (void *)(intptr_t)i);
+	for (int i = 0; i < 4; i++)
+		pthread_join(t[i], NULL);
+	rewind(shared_stream);
+	while (fgets(line, sizeof(line), shared_stream)) {
+		int n, k;
+		lines++;
+		if (sscanf(line, "thread %d line %d ", &n, &k) != 2 ||
+		    !strstr(line, "xyz\n"))
+			whole = 0;
+	}
+	CHECK(lines == 800 && whole, "stdio from several threads");
+	flockfile(shared_stream);
+	CHECK(ftrylockfile(shared_stream) == 0, "flockfile is recursive");
+	funlockfile(shared_stream);
+	funlockfile(shared_stream);
+	fclose(shared_stream);
+}
+
 static volatile int detached_ran;
 static void *detached_fn(void *arg)
 {
@@ -373,6 +416,7 @@ int main(void)
 	test_mutex();
 	test_cond();
 	test_misc();
+	test_stdio();
 	test_detach();
 	test_signals();
 	test_process();

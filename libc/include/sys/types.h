@@ -35,6 +35,7 @@ typedef unsigned long	u_long;
 /* Threads: <pthread.h> has the details. */
 typedef struct __pthread *pthread_t;
 typedef unsigned pthread_key_t;
+typedef int key_t;
 typedef int pthread_once_t;
 typedef volatile int pthread_spinlock_t;
 

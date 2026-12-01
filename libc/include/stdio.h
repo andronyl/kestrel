@@ -114,6 +114,27 @@ int rename(const char *oldpath, const char *newpath);
 int renameat(int olddirfd, const char *oldpath, int newdirfd,
     const char *newpath);
 
+/* Stream locks (POSIX), and I/O without them. */
+void flockfile(FILE *f);
+int ftrylockfile(FILE *f);
+void funlockfile(FILE *f);
+int getc_unlocked(FILE *f);
+int getchar_unlocked(void);
+int putc_unlocked(int c, FILE *f);
+int putchar_unlocked(int c);
+/* The same, as BSD and glibc have them. */
+int fgetc_unlocked(FILE *f);
+int fputc_unlocked(int c, FILE *f);
+size_t fread_unlocked(void *restrict ptr, size_t size, size_t n,
+    FILE *restrict f);
+size_t fwrite_unlocked(const void *restrict ptr, size_t size, size_t n,
+    FILE *restrict f);
+int fflush_unlocked(FILE *f);
+int feof_unlocked(FILE *f);
+int ferror_unlocked(FILE *f);
+void clearerr_unlocked(FILE *f);
+int fileno_unlocked(FILE *f);
+
 __END_DECLS
 
 #endif

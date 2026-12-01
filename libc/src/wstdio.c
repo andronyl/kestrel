@@ -12,23 +12,23 @@
 wint_t fgetwc(FILE *f)
 {
 	mbstate_t st = { 0 };
+	wint_t ret = WEOF;
 	char b;
 	wchar_t wc;
 	int c;
 
-	for (;;) {
-		if ((c = getc(f)) == EOF)
-			return WEOF;
+	flockfile(f);
+	while ((c = getc_unlocked(f)) != EOF) {
 		b = (char)c;
-		switch (mbrtowc(&wc, &b, 1, &st)) {
-		case (size_t)-2:
+		size_t r = mbrtowc(&wc, &b, 1, &st);
+		if (r == (size_t)-2)
 			continue;		/* more bytes to come */
-		case (size_t)-1:
-			return WEOF;		/* errno is EILSEQ */
-		default:
-			return wc;
-		}
+		if (r != (size_t)-1)		/* else EILSEQ */
+			ret = wc;
+		break;
 	}
+	funlockfile(f);
+	return ret;
 }
 
 wint_t getwc(FILE *f)
@@ -49,9 +49,13 @@ wint_t ungetwc(wint_t wc, FILE *f)
 
 	if (wc == WEOF || (n = wcrtomb(buf, wc, NULL)) == (size_t)-1)
 		return WEOF;
+	flockfile(f);
 	while (n > 0)
-		if (ungetc((unsigned char)buf[--n], f) == EOF)
-			return WEOF;
+		if (ungetc((unsigned char)buf[--n], f) == EOF) {
+			wc = WEOF;
+			break;
+		}
+	funlockfile(f);
 	return wc;
 }
 
