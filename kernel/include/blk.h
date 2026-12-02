@@ -48,6 +48,7 @@ void blk_init(void);
 void ata_init(void);
 void ahci_init(void);
 void nvme_init(void);
+void virtio_blk_init(void);
 
 /* Busy-wait, for drivers polling hardware before the scheduler runs. */
 void udelay(unsigned us);
