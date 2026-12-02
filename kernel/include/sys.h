@@ -113,6 +113,9 @@ long sys_utimensat(int dirfd, const char *path,
 long sys_pipe2(int *fds, int flags);
 long sys_dup3(int oldfd, int newfd, int flags);
 long sys_statfs(const char *path, struct __k_statfs *sf);
+struct __k_siginfo;
+long sys_sigtimedwait(const sigset_t *set, struct __k_siginfo *info,
+    const struct __k_timespec *timeout);
 struct __k_itimerval;
 long sys_getitimer(int which, struct __k_itimerval *v);
 long sys_setitimer(int which, const struct __k_itimerval *new,

@@ -132,6 +132,7 @@
 #define SYS_fstatfs		131
 #define SYS_getitimer		132
 #define SYS_setitimer		133
+#define SYS_sigtimedwait	134
 
 #define NR_SYSCALLS		150
 

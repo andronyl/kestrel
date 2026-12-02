@@ -70,6 +70,13 @@ char *strsignal(int sig);
 int pthread_sigmask(int how, const sigset_t *restrict set,
     sigset_t *restrict old);
 
+/* Waiting for blocked signals without handlers. */
+struct timespec;
+int sigtimedwait(const sigset_t *restrict set, siginfo_t *restrict info,
+    const struct timespec *restrict timeout);
+int sigwaitinfo(const sigset_t *restrict set, siginfo_t *restrict info);
+int sigwait(const sigset_t *restrict set, int *restrict sig);
+
 __END_DECLS
 
 #endif

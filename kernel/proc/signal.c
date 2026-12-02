@@ -155,6 +155,11 @@ static struct proc *pick_thread(struct proc *p, int sig)
 {
 	struct proc *any = NULL;
 
+	/* A thread waiting for it in sigtimedwait() takes it first. */
+	for_each_thread(t, p)
+		if (t->sig_waiting & SIGBIT(sig))
+			return t;
+
 	if (p->state != P_ZOMBIE && !signal_blocked(p, sig))
 		return p;
 	for_each_thread(t, p) {
@@ -225,7 +230,8 @@ int signal_send_thread(struct proc *p, int sig, const struct __k_siginfo *info)
 		}
 		p->sig_pending |= SIGBIT(sig);
 		if (p->state == P_SLEEPING && p->interruptible &&
-		    (!signal_blocked(p, sig) || (SIGBIT(sig) & UNBLOCKABLE)))
+		    (!signal_blocked(p, sig) || (SIGBIT(sig) & UNBLOCKABLE) ||
+		    (p->sig_waiting & SIGBIT(sig))))
 			p->state = P_RUNNABLE;
 	}
 

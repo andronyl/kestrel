@@ -121,6 +121,7 @@ struct proc {
 	sigset_t	sig_blocked;
 	sigset_t	sig_saved_mask;	/* restored after sigsuspend() */
 	bool		sig_restore_mask;
+	sigset_t	sig_waiting;	/* sigtimedwait(): wake for these */
 	struct sighand	*sighand;
 	struct __k_siginfo sig_info[_NSIG];	/* for each pending signal */
 	/*

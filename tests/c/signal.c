@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* Signals: handlers, masks, sigsuspend, restart semantics, alarm. */
+#include <errno.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -263,6 +264,30 @@ static void test_itimers(void)
 	CHECK(setitimer(ITIMER_REAL, &bad, NULL) < 0, "tv_usec over 999999: EINVAL");
 }
 
+static void test_sigwait(void)
+{
+	sigset_t set, old;
+	siginfo_t info;
+	struct timespec zero = { 0 }, short_wait = { .tv_nsec = 50000000 };
+	int sig = 0;
+
+	sigemptyset(&set);
+	sigaddset(&set, SIGUSR1);
+	sigaddset(&set, SIGUSR2);
+	sigprocmask(SIG_BLOCK, &set, &old);
+	kill(getpid(), SIGUSR2);
+	CHECK(sigwait(&set, &sig) == 0 && sig == SIGUSR2,
+	    "sigwait takes a pending blocked signal");
+	CHECK(sigtimedwait(&set, &info, &zero) < 0 && errno == EAGAIN,
+	    "sigtimedwait with nothing pending: EAGAIN");
+	CHECK(sigtimedwait(&set, &info, &short_wait) < 0 && errno == EAGAIN,
+	    "and after its timeout");
+	kill(getpid(), SIGUSR1);
+	CHECK(sigwaitinfo(&set, &info) == SIGUSR1 && info.si_signo == SIGUSR1 &&
+	    info.si_pid == getpid(), "sigwaitinfo reports who sent it");
+	sigprocmask(SIG_SETMASK, &old, NULL);
+}
+
 int main(void)
 {
 	test_handler();
@@ -274,5 +299,6 @@ int main(void)
 	test_siglongjmp();
 	test_sigchld();
 	test_itimers();
+	test_sigwait();
 	return DONE();
 }

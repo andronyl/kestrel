@@ -134,6 +134,61 @@ long sys_sigsuspend(const sigset_t *umask)
 	return -ERESTARTNOHAND;
 }
 
+/*
+ * Wait for one of a set of signals (normally blocked ones) and take it
+ * without running a handler.  A signal outside the set that does run a
+ * handler ends the wait with EINTR; the timeout, with EAGAIN.
+ */
+long sys_sigtimedwait(const sigset_t *uset, struct __k_siginfo *uinfo,
+    const struct __k_timespec *utimeout)
+{
+	struct proc *p = current;
+	struct __k_timespec ts;
+	uint64_t deadline = 0;
+	sigset_t set;
+
+	if (copy_from_user(&set, uset, sizeof(set)))
+		return -EFAULT;
+	set &= ~UNBLOCKABLE;
+	if (utimeout) {
+		if (copy_from_user(&ts, utimeout, sizeof(ts)))
+			return -EFAULT;
+		if (ts.tv_sec < 0 || ts.tv_nsec < 0 || ts.tv_nsec >= 1000000000)
+			return -EINVAL;
+		deadline = ticks + (uint64_t)ts.tv_sec * HZ +
+		    ((uint64_t)ts.tv_nsec * HZ + 999999999) / 1000000000;
+	}
+	for (;;) {
+		uint32_t flags = irq_save();
+		sigset_t ready = p->sig_pending & set;
+		if (ready) {
+			int sig = __builtin_ctz(ready) + 1;
+			struct __k_siginfo info = p->sig_info[sig];
+			p->sig_pending &= ~SIGBIT(sig);
+			p->sig_waiting = 0;
+			irq_restore(flags);
+			if (uinfo && copy_to_user(uinfo, &info, sizeof(info)))
+				return -EFAULT;
+			return sig;
+		}
+		if (utimeout && ticks >= deadline) {
+			p->sig_waiting = 0;
+			irq_restore(flags);
+			return -EAGAIN;
+		}
+		p->sig_waiting = set;
+		irq_restore(flags);
+		int err = sleep_on_deadline(&p->sig_pending, true,
+		    utimeout ? deadline : 0);
+		if (err) {
+			p->sig_waiting = 0;
+			if (p->sig_pending & set)
+				continue;	/* it came with something else */
+			return -EINTR;
+		}
+	}
+}
+
 long sys_pause(void)
 {
 	while (sleep_on(&current->sig_pending, true) == 0)

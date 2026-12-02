@@ -721,3 +721,28 @@ int setitimer(int which, const struct itimerval *restrict value,
 {
 	return __SC3(setitimer, which, value, old);
 }
+
+int sigtimedwait(const sigset_t *restrict set, siginfo_t *restrict info,
+    const struct timespec *restrict timeout)
+{
+	return __SC3(sigtimedwait, set, info, timeout);
+}
+
+int sigwaitinfo(const sigset_t *restrict set, siginfo_t *restrict info)
+{
+	return sigtimedwait(set, info, NULL);
+}
+
+/* Unlike the others, sigwait returns its error rather than setting errno. */
+int sigwait(const sigset_t *restrict set, int *restrict sig)
+{
+	int r;
+
+	do
+		r = sigtimedwait(set, NULL, NULL);
+	while (r < 0 && errno == EINTR);
+	if (r < 0)
+		return errno;
+	*sig = r;
+	return 0;
+}

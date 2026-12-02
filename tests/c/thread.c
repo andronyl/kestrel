@@ -246,6 +246,36 @@ static void test_stdio(void)
 	fclose(shared_stream);
 }
 
+/* A signal sent to the process goes to the thread waiting for it. */
+static void *waiter(void *arg)
+{
+	sigset_t set;
+	int sig = 0;
+
+	(void)arg;
+	sigemptyset(&set);
+	sigaddset(&set, SIGUSR1);
+	sigwait(&set, &sig);
+	return (void *)(intptr_t)sig;
+}
+
+static void test_sigwait_thread(void)
+{
+	sigset_t set, old;
+	pthread_t t;
+	void *r;
+
+	sigemptyset(&set);
+	sigaddset(&set, SIGUSR1);
+	pthread_sigmask(SIG_BLOCK, &set, &old);
+	pthread_create(&t, NULL, waiter, NULL);
+	usleep(50000);
+	kill(getpid(), SIGUSR1);
+	pthread_join(t, &r);
+	CHECK(r == (void *)SIGUSR1, "sigwait in another thread gets the signal");
+	pthread_sigmask(SIG_SETMASK, &old, NULL);
+}
+
 static volatile int detached_ran;
 static void *detached_fn(void *arg)
 {
@@ -417,6 +447,7 @@ int main(void)
 	test_cond();
 	test_misc();
 	test_stdio();
+	test_sigwait_thread();
 	test_detach();
 	test_signals();
 	test_process();
