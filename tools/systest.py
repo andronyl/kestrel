@@ -12,8 +12,10 @@ import argparse
 import os
 import queue
 import re
+import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -170,6 +172,50 @@ def interactive_tests(con, t):
     t.check("nested shell exit status", out.strip() == "7", repr(out))
 
 
+# Scratch disks for tests/c/disk.c, one on each kind of controller, with
+# the name each should get.  An empty ATAPI drive on the AHCI controller
+# checks that the driver passes over it.
+SCRATCH_SECTORS = 32775
+SCRATCH = [
+    ("sda", ["-drive", "file={},format=raw,if=ide,index=0"]),
+    ("sdb", ["-drive", "id=sata0,file={},format=raw,if=none",
+             "-device", "ahci,id=ahci",
+             "-device", "ide-hd,drive=sata0,bus=ahci.0",
+             "-device", "ide-cd,bus=ahci.1"]),
+    ("nvme0n1", ["-drive", "id=nvme0,file={},format=raw,if=none",
+                 "-device", "nvme,serial=scratch0,drive=nvme0"]),
+    ("vda", ["-drive", "id=vd0,file={},format=raw,if=none",
+             "-device", "virtio-blk-pci,drive=vd0"]),
+    ("vdb", ["-drive", "id=vd1,file={},format=raw,if=none",
+             "-device", "virtio-blk-pci,drive=vd1,disable-legacy=on"]),
+]
+
+
+def make_scratch(path, count):
+    """A disk tests/c/disk.c will recognise: two MBR partitions, markers
+    at the start of the first and in the last sector."""
+    with open(path, "wb") as f:
+        f.truncate(SCRATCH_SECTORS * 512)
+        mbr = bytearray(512)
+        mbr[0:32] = (b"KESTREL-SCRATCH-DISK %d\n" % count).ljust(32, b"\0")
+        for i, (start, n) in enumerate(((2048, 14336),
+                                        (16384, SCRATCH_SECTORS - 16384))):
+            mbr[446 + 16 * i:462 + 16 * i] = struct.pack(
+                "<B3sB3sII", 0, bytes(3), 0x83, bytes(3), start, n)
+        mbr[510:512] = b"\x55\xaa"
+        f.write(mbr)
+        for sector, text in ((2048, b"PART1START"),
+                             (SCRATCH_SECTORS - 1, b"LASTSECTOR")):
+            f.seek(sector * 512)
+            f.write(text)
+
+
+def sector(path, n):
+    with open(path, "rb") as f:
+        f.seek(n * 512)
+        return f.read(512).split(b"\0", 1)[0].decode("latin-1")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--kernel", default="build/kernel.elf")
@@ -181,13 +227,23 @@ def main():
     cmd = [args.qemu, "-kernel", args.kernel, "-initrd", args.initrd,
            "-m", "512M", "-display", "none", "-serial", "stdio",
            "-no-reboot", "-monitor", "none"]
+    tmp = tempfile.TemporaryDirectory(prefix="kestrel-systest-")
+    disks = []
+    for name, qemu_args in SCRATCH:
+        path = os.path.join(tmp.name, name + ".img")
+        make_scratch(path, len(SCRATCH))
+        cmd += [a.format(path) for a in qemu_args]
+        disks.append((name, path))
     t = Checker()
     with open(args.log, "w") as log:
         con = Console(cmd, log)
         try:
             # The checks below are about Kestrel's own shell and terminal
             # driver, whatever the login shell is.
-            _, m = con.expect(r"(/ # $|root@kestrel:[^\n]*# )", timeout=30)
+            boot, m = con.expect(r"(/ # $|root@kestrel:[^\n]*# )",
+                                 timeout=30)
+            t.check("ATAPI drive on the AHCI controller is skipped",
+                    "ATAPI device, skipped" in boot)
             if m.group(1) != "/ # ":
                 time.sleep(1)
                 con.buf = ""
@@ -205,6 +261,14 @@ def main():
             t.check("console session", False, str(e))
         finally:
             con.close()
+
+    # What the disk test wrote must have reached the disk images.
+    for name, path in disks:
+        t.check(f"writes reached {name}'s image",
+                sector(path, 100) == "KESTREL WROTE " + name and
+                sector(path, SCRATCH_SECTORS - 1) == "LASTSECTOR, rewritten",
+                repr(sector(path, 100)))
+    tmp.cleanup()
 
     print(f"\n{t.count - t.failures}/{t.count} checks passed"
           f" (console log: {args.log})")

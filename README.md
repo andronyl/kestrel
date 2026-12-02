@@ -109,6 +109,9 @@ The kernel is a Multiboot ELF, so other Multiboot loaders work too. Pass
 - `/proc/<pid>/fd` and `/dev/fd`, and `/proc/<pid>/exe`
 - A termios line discipline: canonical editing (erase, word-erase,
   kill, EOF), echo, `VMIN`/`VTIME`, and `^C`/`^\`/`^Z` signals
+- Disks on IDE, AHCI (SATA), NVMe and virtio-blk controllers, with MBR
+  and GPT partitions, as block devices named as on Linux (`/dev/sda1`,
+  `/dev/nvme0n1p1`, `/dev/vda`); `/proc/partitions` lists them
 - Drivers for VGA text mode with ANSI escapes, the PS/2 keyboard and
   mouse, the 16550 UART, the 8254 timer, the CMOS clock, and a frame
   buffer (`/dev/fb0`) on the Bochs/VirtualBox graphics adapter
@@ -176,8 +179,9 @@ the test suite checks behaviour against it, but a lot does not exist yet:
 
 - **No networking.** Unix domain sockets work (stream, datagram, passing
   descriptors), but there is no network stack, so `AF_INET` sockets fail.
-- **No persistent storage.** There are no disk drivers. Everything lives in
-  RAM and is rebuilt from the initrd at each boot.
+- **No persistent storage.** Disks can be read and written as block
+  devices, but there is no disk file system. Everything lives in RAM and
+  is rebuilt from the initrd at each boot.
 - **No `aio` or message queues.** Thread cancellation is acted on only at
   `pthread_testcancel()`: system calls are not cancellation points.
 - **One CPU. Two locales**, POSIX and C.UTF-8.

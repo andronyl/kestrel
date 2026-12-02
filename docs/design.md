@@ -157,8 +157,8 @@ crosses mount points in both directions via `inode->mounted` and
 | File system | Purpose |
 |---|---|
 | tmpfs (`fs/tmpfs.c`) | The root. Files are heap buffers; directories are linked lists. |
-| devfs (`fs/devfs.c`) | `/dev`: `null`, `zero`, `full`, `random`, `urandom`, `tty`, `console`, `ptmx`, `fb0`, `kbd`, `mouse`, `fd` (a link to `/proc/self/fd`), `pts/`, and `shm/` (a tmpfs, for `shm_open`). |
-| procfs (`fs/procfs.c`) | `/proc`: `uptime`, `meminfo`, `mounts`, `self`, and per process `stat`, `exe` and `fd/`. |
+| devfs (`fs/devfs.c`) | `/dev`: `null`, `zero`, `full`, `random`, `urandom`, `tty`, `console`, `ptmx`, `fb0`, `kbd`, `mouse`, disks and partitions (`sda`, `sda1`, ...), `fd` (a link to `/proc/self/fd`), `pts/`, and `shm/` (a tmpfs, for `shm_open`). |
+| procfs (`fs/procfs.c`) | `/proc`: `uptime`, `meminfo`, `mounts`, `partitions`, `disks`, `self`, and per process `stat`, `exe` and `fd/`. |
 
 Opening `/proc/<pid>/fd/<n>` does not open the file again: the inode's
 `open_existing` operation returns another reference to the same open
@@ -219,6 +219,51 @@ reports the peer's process and user. There is no collector for sockets
 that end up passed over themselves.
 
 There is no network stack: `AF_INET` sockets fail with `EAFNOSUPPORT`.
+
+## Storage
+
+The block layer (`dev/blk.c`) knows disks and partitions. A driver
+registers a disk that can transfer whole 512-byte sectors; registration
+reads its partition table (GPT, or MBR with logical partitions) and
+makes a device node for the disk and each partition, named as Linux
+names them. Reads and writes on a node are by the byte, through bounce
+sectors at the ends. There is no request queue and no cache: a transfer
+happens in the calling process, and a write is on the medium (its cache
+flushed) when the call returns. Drivers start from `storage_init()` in
+`main.c`, in this order, which sets the lettering when there are several:
+
+| Driver | Controllers | Names |
+|---|---|---|
+| `dev/ata.c` | IDE (PCI 01:01), legacy ports or native-mode BARs; programmed I/O | `sda`... |
+| `dev/ahci.c` | AHCI (PCI 01:06:01): Intel and AMD chipset SATA, VirtualBox's and QEMU's ICH | `sda`... |
+| `dev/nvme.c` | NVMe (PCI 01:08:02) | `nvme0n1`... |
+| `dev/virtio_blk.c` | virtio-blk, legacy (1af4:1001) and modern (1af4:1042) | `vda`... |
+
+The three DMA drivers share a shape. The kernel maps memory linearly, so
+a caller's buffer is physically contiguous and is handed to the device
+as it is, by its physical address; only a buffer the device cannot
+address (an odd one for AHCI, one not 4-byte aligned for NVMe) goes
+through a bounce page. Each has one command in flight, polls for its
+completion with the device's interrupts off, and gives up after 30
+seconds. A stuck AHCI port is stopped and its link reset; an NVMe
+controller or virtio device that stops answering is disabled, since its
+queues are then out of step. Controllers that fail to initialise, or
+devices the drivers do not handle (ATAPI drives, port multipliers,
+sectors other than 512 bytes), are logged and skipped; boot carries on.
+
+AHCI ports are taken from the firmware with the BIOS/OS handoff when the
+HBA offers it, stopped, and given new command lists; a port whose link is
+down but has a device present is brought up with a COMRESET. NVMe gets
+an admin queue pair and one I/O queue pair shared by all namespaces;
+transfers over two pages use a PRP list. Virtio-blk uses a split
+virtqueue of three descriptors per request (header, data, status), over
+the legacy I/O-port interface or the modern capability-based one.
+
+`/proc/partitions` lists every disk and partition in Linux's format,
+under the header `major minor  #blocks  name` and a blank line, with
+sizes in KiB. `/proc/disks` lists whole disks with their models, one per
+line as `name model` (`sda QEMU HARDDISK`); the model runs to the end of
+the line and may contain spaces.
 
 ## Graphics and input
 
@@ -338,6 +383,10 @@ starts with a note saying why it is needed.
 ## Testing
 
 [tools/systest.py](../tools/systest.py) boots the system in QEMU with the
-serial console on a pipe, and drives it like a user would. Most checks
+serial console on a pipe, and drives it like a user would. It attaches
+a scratch disk on each kind of controller (IDE, AHCI, NVMe, legacy and
+modern virtio) for `tests/c/disk.c`, which recognises them by a mark in
+their first sector, and afterwards checks that the test's writes reached
+the disk images. Most checks
 run inside the system, from the programs and scripts in `tests/`. Each
 one prints TAP-style `ok`/`not ok` lines, which `/test/run` summarises.
