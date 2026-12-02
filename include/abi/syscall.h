@@ -128,7 +128,9 @@
 #define SYS_inotify_init1	116
 #define SYS_inotify_add_watch	117
 #define SYS_inotify_rm_watch	118
+#define SYS_statfs		130
+#define SYS_fstatfs		131
 
-#define NR_SYSCALLS		119
+#define NR_SYSCALLS		150
 
 #endif

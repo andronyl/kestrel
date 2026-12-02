@@ -288,13 +288,15 @@ PATTERNS = [
     ("dependency", r"No package '([^']+)' found"),
     ("dependency", r"Package '([^']+)', required by"),
     ("program", r"Program '([^']+)' not found"),
+    ("#error", r'error: "([^"]+)"'),
 ]
 
 
 def libc_has(name):
     """Whether Kestrel's headers declare name, and libc.so defines it."""
-    inc = os.path.join(TOP, "libc", "include")
-    declared = subprocess.run(["grep", "-rlw", name, inc],
+    incs = [os.path.join(TOP, "libc", "include"),
+            os.path.join(TOP, "include", "abi")]
+    declared = subprocess.run(["grep", "-rlw", name] + incs,
                               capture_output=True, text=True).stdout
     nm = subprocess.run(["llvm-nm", "-D", "--defined-only",
                          os.path.join(TOP, "build", "libc.so")],

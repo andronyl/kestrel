@@ -799,6 +799,35 @@ long sys_fstatvfs(int fd, struct __k_statvfs *ust)
 	return copy_to_user(ust, &st, sizeof(st));
 }
 
+long sys_statfs(const char *upath, struct __k_statfs *usf)
+{
+	struct __k_statfs sf;
+	struct inode *ino;
+	char *path = get_path(upath);
+	long err;
+
+	if (IS_ERR(path))
+		return PTR_ERR(path);
+	err = vfs_lookup(path, LOOKUP_FOLLOW, &ino);
+	kfree(path);
+	if (err)
+		return err;
+	vfs_statfs(ino, &sf);
+	iput(ino);
+	return copy_to_user(usf, &sf, sizeof(sf));
+}
+
+long sys_fstatfs(int fd, struct __k_statfs *usf)
+{
+	struct file *f = fd_get(fd);
+	struct __k_statfs sf;
+
+	if (!f)
+		return -EBADF;
+	vfs_statfs(f->inode, &sf);
+	return copy_to_user(usf, &sf, sizeof(sf));
+}
+
 /* ------------------------------------------------------------ *at() calls */
 
 /*

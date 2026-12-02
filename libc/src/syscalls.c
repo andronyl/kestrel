@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <sys/inotify.h>
+#include <sys/statfs.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -692,4 +693,14 @@ int inotify_add_watch(int fd, const char *path, uint32_t mask)
 int inotify_rm_watch(int fd, int wd)
 {
 	return __SC2(inotify_rm_watch, fd, wd);
+}
+
+int statfs(const char *path, struct statfs *buf)
+{
+	return __SC2(statfs, path, buf);
+}
+
+int fstatfs(int fd, struct statfs *buf)
+{
+	return __SC2(fstatfs, fd, buf);
 }
