@@ -142,6 +142,8 @@ struct mount_info {
 const struct mount_info *vfs_mounts(size_t *count);
 struct __k_statvfs;
 void vfs_statvfs(struct inode *ino, struct __k_statvfs *st);
+struct __k_statfs;
+void vfs_statfs(struct inode *ino, struct __k_statfs *sf);
 void vfs_now(struct __k_timespec *ts);
 
 /* Lookup flags */

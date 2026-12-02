@@ -142,6 +142,12 @@ typedef __k_uint32	__k_speed_t;
 #define TCOFLUSH	1
 #define TCIOFLUSH	2
 
+/* tcflow() actions */
+#define TCOOFF		0
+#define TCOON		1
+#define TCIOFF		2
+#define TCION		3
+
 struct __k_termios {
 	__k_tcflag_t	c_iflag;
 	__k_tcflag_t	c_oflag;
@@ -164,6 +170,7 @@ struct __k_winsize {
 #define TCSETS		0x5402
 #define TCSETSW		0x5403
 #define TCSETSF		0x5404
+#define TCXONC		0x540A
 #define TCFLSH		0x540B
 #define TIOCSCTTY	0x540E
 #define TIOCGPGRP	0x540F

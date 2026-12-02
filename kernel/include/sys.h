@@ -88,6 +88,7 @@ long sys_fchown(int fd, uid_t uid, gid_t gid);
 long sys_utimens(const char *path, const struct __k_timespec *times);
 
 struct __k_statvfs;
+struct __k_statfs;
 long sys_statvfs(const char *path, struct __k_statvfs *st);
 long sys_fstatvfs(int fd, struct __k_statvfs *st);
 
@@ -111,6 +112,8 @@ long sys_utimensat(int dirfd, const char *path,
 
 long sys_pipe2(int *fds, int flags);
 long sys_dup3(int oldfd, int newfd, int flags);
+long sys_statfs(const char *path, struct __k_statfs *sf);
+long sys_fstatfs(int fd, struct __k_statfs *sf);
 long sys_inotify_init1(int flags);
 long sys_inotify_add_watch(int fd, const char *path, uint32_t mask);
 long sys_inotify_rm_watch(int fd, int wd);

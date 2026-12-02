@@ -8,6 +8,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <sys/inotify.h>
+#include <sys/statfs.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -341,6 +342,16 @@ static void read_events(int in, char *out, size_t size)
 	}
 }
 
+static void test_statfs(void)
+{
+	struct statfs a, b;
+
+	CHECK(statfs("/", &a) == 0 && a.f_type == TMPFS_MAGIC &&
+	    a.f_blocks > 0, "statfs: the root is a tmpfs");
+	CHECK(statfs("/proc", &b) == 0 && b.f_type == PROC_SUPER_MAGIC,
+	    "statfs: /proc is a procfs");
+}
+
 static void test_inotify(void)
 {
 	char ev[512];
@@ -400,6 +411,7 @@ int main(void)
 	test_permissions();
 	test_devices();
 	test_inotify();
+	test_statfs();
 	system("rm -rf " DIR_);
 	return DONE();
 }

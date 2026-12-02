@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Kestrel
+Comment=Install Kestrel on a hard disk
+Exec=kestrel-installer
+Icon=system-software-install
+Categories=System;
+Terminal=false

@@ -28,6 +28,11 @@ int tcflush(int fd, int queue)
 	return ioctl(fd, TCFLSH, (void *)(long)queue);
 }
 
+int tcflow(int fd, int action)
+{
+	return ioctl(fd, TCXONC, (void *)(long)action);
+}
+
 /* Output is written synchronously; there is never anything to drain. */
 int tcdrain(int fd)
 {

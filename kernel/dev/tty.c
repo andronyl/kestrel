@@ -219,6 +219,23 @@ void tty_input(struct tty *tty, char c)
 		c = '\r';
 	}
 
+	/* Flow control: STOP holds output, START (or with IXANY, any key)
+	 * lets it go. */
+	if (I(tty, IXON)) {
+		if (c == cc[VSTOP] && cc[VSTOP]) {
+			tty->stopped = true;
+			return;
+		}
+		if (tty->stopped && (c == cc[VSTART] || I(tty, IXANY))) {
+			tty->stopped = false;
+			wakeup(&tty->column);
+			if (c == cc[VSTART])
+				return;
+		} else if (c == cc[VSTART] && cc[VSTART]) {
+			return;
+		}
+	}
+
 	if (L(tty, ISIG)) {
 		if (c == cc[VINTR] && cc[VINTR]) {
 			signal_fg(tty, SIGINT, c);
@@ -290,6 +307,8 @@ void tty_hangup(struct tty *tty)
 			p->ctty = NULL;
 	tty->sid = 0;
 	tty->pgrp = 0;
+	tty->stopped = false;
+	wakeup(&tty->column);
 }
 
 /*
@@ -460,8 +479,9 @@ ssize_t tty_write(struct file *f, const void *buf, size_t n, off_t *off)
 	if (tty->hungup)
 		return -EIO;
 	for (size_t i = 0; i < n; i++) {
-		/* Leave room for a CR before LF. */
-		while (tty->write_room && tty->write_room(tty) < 2) {
+		/* Leave room for a CR before LF; wait while output is held. */
+		while (tty->stopped ||
+		    (tty->write_room && tty->write_room(tty) < 2)) {
 			if (i)
 				return i;
 			if (f->flags & O_NONBLOCK)
@@ -485,7 +505,7 @@ int tty_poll(struct file *f)
 
 	if (tty->hungup)
 		return ev | POLLIN | POLLHUP;
-	if (!tty->write_room || tty->write_room(tty) >= 2)
+	if (!tty->stopped && (!tty->write_room || tty->write_room(tty) >= 2))
 		ev |= POLLOUT;
 	return ev;
 }
@@ -497,6 +517,10 @@ static int set_termios(struct tty *tty, const struct __k_termios *t,
 	bool was_canon = L(tty, ICANON);
 
 	tty->termios = *t;
+	if (tty->stopped && !I(tty, IXON)) {
+		tty->stopped = false;	/* no flow control, nothing held */
+		wakeup(&tty->column);
+	}
 	if (flush) {
 		flush_input(tty);
 	} else if (was_canon && !L(tty, ICANON) && tty->line_len) {
@@ -539,6 +563,27 @@ int tty_ioctl(struct file *f, unsigned long req, void *arg)
 		if (copy_from_user(&t, arg, sizeof(t)))
 			return -EFAULT;
 		return set_termios(tty, &t, req == TCSETSF);
+	case TCXONC:
+		switch ((uintptr_t)arg) {
+		case TCOOFF:
+			tty->stopped = true;
+			return 0;
+		case TCOON:
+			tty->stopped = false;
+			wakeup(&tty->column);
+			return 0;
+		case TCIOFF:
+		case TCION: {
+			/* Ask the other end to stop or start sending. */
+			char c = tty->termios.c_cc[(uintptr_t)arg == TCIOFF ?
+			    VSTOP : VSTART];
+			if (c)
+				tty->putc(tty, c);
+			return 0;
+		}
+		default:
+			return -EINVAL;
+		}
 	case TCFLSH: {
 		uint32_t flags;
 		if ((uintptr_t)arg == TCIFLUSH || (uintptr_t)arg == TCIOFLUSH) {

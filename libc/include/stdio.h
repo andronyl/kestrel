@@ -153,6 +153,9 @@ typedef struct {
 } cookie_io_functions_t;
 FILE *fopencookie(void *cookie, const char *mode, cookie_io_functions_t io);
 
+/* Discard a stream's buffered data (BSD). */
+int fpurge(FILE *f);
+
 __END_DECLS
 
 #endif

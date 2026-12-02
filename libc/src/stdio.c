@@ -30,6 +30,7 @@
 
 #include "internal.h"
 #include "pthread_impl.h"
+#include <stdio_ext.h>
 
 #define F_READ		0x01
 #define F_WRITE		0x02
@@ -1347,4 +1348,102 @@ FILE *open_memstream(char **bufp, size_t *sizep)
 	}
 	f->flags |= F_NBF;
 	return f;
+}
+
+/* ------------------------------------------------ <stdio_ext.h> */
+
+/*
+ * Questions about a stream's state, as Solaris, glibc and musl answer
+ * them; gnulib (inside most GNU programs) relies on them rather than
+ * reaching into FILE.
+ */
+size_t __fbufsize(FILE *f)
+{
+	return f->size;
+}
+
+int __freading(FILE *f)
+{
+	return (f->flags & (F_READ | F_WRITE)) == F_READ || f->rpos ||
+	    f->nunget;
+}
+
+int __fwriting(FILE *f)
+{
+	return (f->flags & (F_READ | F_WRITE)) == F_WRITE || f->wpos;
+}
+
+int __freadable(FILE *f)
+{
+	return !!(f->flags & F_READ);
+}
+
+int __fwritable(FILE *f)
+{
+	return !!(f->flags & F_WRITE);
+}
+
+int __flbf(FILE *f)
+{
+	return !!(f->flags & F_LBF);
+}
+
+size_t __fpending(FILE *f)
+{
+	return f->wpos ? (size_t)(f->wpos - f->buf) : 0;
+}
+
+void _flushlbf(void)
+{
+	__stdio_flush_linebuf();
+}
+
+/* Locking is always done by the library; the request is noted only. */
+int __fsetlocking(FILE *f, int type)
+{
+	(void)f;
+	(void)type;
+	return FSETLOCKING_INTERNAL;
+}
+
+/* Throw away buffered input and output, unread and unwritten. */
+void __fpurge(FILE *f)
+{
+	flockfile(f);
+	f->rpos = f->rend = NULL;
+	f->nunget = 0;
+	if (f->wpos)
+		f->wpos = f->buf;
+	funlockfile(f);
+}
+
+int fpurge(FILE *f)
+{
+	__fpurge(f);
+	return 0;
+}
+
+/* How many bytes a read would get without calling read() (musl). */
+size_t __freadahead(FILE *f)
+{
+	return (f->rpos ? (size_t)(f->rend - f->rpos) : 0) + f->nunget;
+}
+
+/* The buffered input itself, while nothing is pushed back (musl). */
+const char *__freadptr(FILE *f, size_t *size)
+{
+	if (f->nunget || !f->rpos || f->rpos == f->rend)
+		return NULL;
+	*size = f->rend - f->rpos;
+	return (const char *)f->rpos;
+}
+
+void __freadptrinc(FILE *f, size_t n)
+{
+	f->rpos += n;
+}
+
+void __fseterr(FILE *f)
+{
+	f->flags |= F_ERR;
 }

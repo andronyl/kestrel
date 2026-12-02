@@ -188,6 +188,52 @@ void vfs_statvfs(struct inode *ino, struct __k_statvfs *st)
 	}
 }
 
+/* The magic number Linux gives a file system of this type. */
+static uint32_t fs_magic(dev_t dev)
+{
+	static const struct {
+		const char	*type;
+		uint32_t	magic;
+	} types[] = {
+		{ "tmpfs", TMPFS_MAGIC }, { "procfs", PROC_SUPER_MAGIC },
+		{ "devfs", DEVFS_SUPER_MAGIC }, { "ext2", EXT2_SUPER_MAGIC },
+		{ "vfat", MSDOS_SUPER_MAGIC },
+	};
+
+	switch (dev) {
+	case DEV_PIPEFS:	return PIPEFS_MAGIC;
+	case DEV_SOCKFS:	return SOCKFS_MAGIC;
+	case DEV_ANONFS:	return ANON_INODE_FS_MAGIC;
+	}
+	for (size_t i = 0; i < nmounts; i++) {
+		if (mounts[i].dev != dev)
+			continue;
+		for (size_t t = 0; t < ARRAY_SIZE(types); t++)
+			if (strcmp(mounts[i].type, types[t].type) == 0)
+				return types[t].magic;
+	}
+	return 0;
+}
+
+void vfs_statfs(struct inode *ino, struct __k_statfs *sf)
+{
+	struct __k_statvfs st;
+
+	vfs_statvfs(ino, &st);
+	memset(sf, 0, sizeof(*sf));
+	sf->f_type = fs_magic(ino->dev);
+	sf->f_bsize = st.f_bsize;
+	sf->f_frsize = st.f_frsize;
+	sf->f_blocks = st.f_blocks;
+	sf->f_bfree = st.f_bfree;
+	sf->f_bavail = st.f_bavail;
+	sf->f_files = st.f_files;
+	sf->f_ffree = st.f_ffree;
+	sf->f_fsid[0] = st.f_fsid;
+	sf->f_namelen = st.f_namemax;
+	sf->f_flags = st.f_flag;
+}
+
 static bool is_dot(const char *name, size_t len)
 {
 	return len == 1 && name[0] == '.';
