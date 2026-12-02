@@ -112,23 +112,42 @@ static void short_name(const char *name, uint8_t out[11])
 		    dot[1 + i] - 32 : dot[1 + i];
 }
 
+/* Now, as FAT stores times: two-second resolution, years from 1980. */
+static void fat_time(uint16_t *date, uint16_t *time_of_day)
+{
+	time_t now = time(NULL);
+	struct tm *tm = gmtime(&now);
+
+	*date = (tm->tm_year - 80) << 9 | (tm->tm_mon + 1) << 5 | tm->tm_mday;
+	*time_of_day = tm->tm_hour << 11 | tm->tm_min << 5 | tm->tm_sec / 2;
+}
+
 static void dir_entry(uint8_t *e, const uint8_t name[11], int dir,
     uint32_t cluster, uint32_t size)
 {
+	uint16_t date, tod;
+
 	memset(e, 0, 32);
 	memcpy(e, name, 11);
 	e[11] = dir ? 0x10 : 0x20;
+	fat_time(&date, &tod);
+	put16(e + 14, tod);		/* created */
+	put16(e + 16, date);
+	put16(e + 18, date);		/* accessed */
+	put16(e + 22, tod);		/* modified */
+	put16(e + 24, date);
 	put16(e + 20, cluster >> 16);
 	put16(e + 26, cluster & 0xffff);
 	put32(e + 28, size);
 }
 
 /*
- * Write the directory at path, whose cluster is self (0: the FAT16 root
- * area), into buf of size bytes, and everything under it.
+ * Write the directory at path, whose cluster is self, into buf of size
+ * bytes, and everything under it.  The root has no "." and "..", and a
+ * ".." that leads to the root says cluster 0, as the specification asks.
  */
-static void copy_dir(const char *path, uint32_t self, uint32_t parent,
-    uint8_t *buf, size_t size)
+static void copy_dir(const char *path, int root, uint32_t self,
+    uint32_t parent, uint8_t *buf, size_t size)
 {
 	size_t used = 0;
 	DIR *d = opendir(path);
@@ -137,7 +156,7 @@ static void copy_dir(const char *path, uint32_t self, uint32_t parent,
 	if (!d)
 		die(strerror(errno));
 	memset(buf, 0, size);
-	if (self) {
+	if (!root) {
 		static const uint8_t dot[11] = ".          ",
 		    dotdot[11] = "..         ";
 		dir_entry(buf, dot, 1, self, 0);
@@ -162,7 +181,7 @@ static void copy_dir(const char *path, uint32_t self, uint32_t parent,
 			uint32_t c = alloc_chain(1);
 			uint8_t *sub_buf = malloc(bytes);
 			dir_entry(buf + used, name, 1, c, 0);
-			copy_dir(sub, c, self, sub_buf, bytes);
+			copy_dir(sub, 0, c, root ? 0 : self, sub_buf, bytes);
 			write_at(vol.fd, cluster_sector(c), sub_buf, bytes);
 			free(sub_buf);
 		} else if (S_ISREG(st.st_mode)) {
@@ -328,7 +347,7 @@ int main(int argc, char **argv)
 		vol.next = fat32 ? 3 : 2;
 		vol.fat = calloc(clusters + 2, sizeof(uint32_t));
 		/* Leave room for the label entry first. */
-		copy_dir(tree, fat32 ? 2 : 0, 0, rootbuf + 32, root_bytes - 32);
+		copy_dir(tree, 1, 0, 0, rootbuf + 32, root_bytes - 32);
 	}
 	memcpy(rootbuf, name, 11);
 	rootbuf[11] = 0x08;

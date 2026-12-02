@@ -25,6 +25,7 @@ struct blkdev {
 	struct blkdev	*disk;		/* the whole disk (itself for one) */
 	uint64_t	start;		/* first sector on the disk */
 	int		partno;		/* 0 for a whole disk */
+	char		partuuid[37];	/* GPT partition GUID, if any */
 	dev_t		rdev;
 	unsigned	users;		/* opens and mounts */
 	struct blkdev	*next;
@@ -37,6 +38,8 @@ int blk_rescan(struct blkdev *disk);
 int blk_rw(struct blkdev *d, uint64_t lba, unsigned count, void *buf,
     bool write);
 struct blkdev *blk_find(const char *name);
+/* A device by name: "sda1", "/dev/sda1" or "PARTUUID=..." (any case). */
+struct blkdev *blk_lookup(const char *spec);
 struct blkdev *blk_by_rdev(dev_t rdev);
 struct blkdev *blk_list(void);
 void blk_init(void);

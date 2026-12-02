@@ -45,6 +45,20 @@ struct blkdev *blk_find(const char *name)
 	return NULL;
 }
 
+struct blkdev *blk_lookup(const char *spec)
+{
+	if (strncmp(spec, "PARTUUID=", 9) == 0) {
+		for (struct blkdev *d = devices; d; d = d->next)
+			if (d->partuuid[0] && strcasecmp(d->partuuid,
+			    spec + 9) == 0)
+				return d;
+		return NULL;
+	}
+	if (strncmp(spec, "/dev/", 5) == 0)
+		spec += 5;
+	return blk_find(spec);
+}
+
 struct blkdev *blk_by_rdev(dev_t rdev)
 {
 	for (struct blkdev *d = devices; d; d = d->next)
@@ -234,8 +248,8 @@ static void add_device(struct blkdev *d)
 
 /* ------------------------------------------------------------ partitions */
 
-static void add_partition(struct blkdev *disk, int partno, uint64_t start,
-    uint64_t count)
+static struct blkdev *add_partition(struct blkdev *disk, int partno,
+    uint64_t start, uint64_t count)
 {
 	struct blkdev *p;
 	size_t len = strlen(disk->name);
@@ -243,11 +257,11 @@ static void add_partition(struct blkdev *disk, int partno, uint64_t start,
 	    disk->name[len - 1] <= '9';
 
 	if (start >= disk->nsectors || count == 0)
-		return;
+		return NULL;
 	if (count > disk->nsectors - start)
 		count = disk->nsectors - start;
 	if (!(p = kzalloc(sizeof(*p))))
-		return;
+		return NULL;
 	snprintf(p->name, sizeof(p->name), digit ? "%sp%d" : "%s%d",
 	    disk->name, partno);
 	p->nsectors = count;
@@ -257,6 +271,15 @@ static void add_partition(struct blkdev *disk, int partno, uint64_t start,
 	add_device(p);
 	printk("%s: %llu MiB at sector %llu\n", p->name,
 	    (unsigned long long)(count / 2048), (unsigned long long)start);
+	return p;
+}
+
+/* A GUID as GPT stores it (mixed endian) in its usual text form. */
+static void format_guid(const uint8_t g[16], char *out)
+{
+	snprintf(out, 37, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-"
+	    "%02x%02x%02x%02x%02x%02x", g[3], g[2], g[1], g[0], g[5], g[4],
+	    g[7], g[6], g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
 }
 
 struct gpt_header {
@@ -291,9 +314,12 @@ static bool read_gpt(struct blkdev *disk, char *buf)
 			break;
 		struct gpt_entry *e = (void *)(buf + byte % SECTOR_SIZE);
 		static const uint8_t unused[16];
-		if (memcmp(e->type, unused, 16) != 0 && e->last >= e->first)
-			add_partition(disk, i + 1, e->first,
+		if (memcmp(e->type, unused, 16) != 0 && e->last >= e->first) {
+			struct blkdev *p = add_partition(disk, i + 1, e->first,
 			    e->last - e->first + 1);
+			if (p)
+				format_guid(e->guid, p->partuuid);
+		}
 	}
 	return true;
 }
