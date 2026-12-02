@@ -234,7 +234,7 @@ static void test_itimers(void)
 	struct itimerval v = { .it_interval.tv_usec = 50000,
 	    .it_value.tv_usec = 50000 }, cur;
 	struct sigaction sa = { .sa_handler = count_hit };
-	struct timespec t = { 0, 10000000 };
+	struct timespec t = { .tv_nsec = 10000000 };
 
 	sigaction(SIGALRM, &sa, NULL);
 	timer_hits = 0;
