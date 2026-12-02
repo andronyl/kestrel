@@ -3,6 +3,7 @@
 #include <setjmp.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -221,6 +222,47 @@ static void test_sigchld(void)
 	signal(SIGCHLD, SIG_DFL);
 }
 
+static volatile int timer_hits;
+static void count_hit(int sig)
+{
+	(void)sig;
+	timer_hits++;
+}
+
+static void test_itimers(void)
+{
+	struct itimerval v = { .it_interval.tv_usec = 50000,
+	    .it_value.tv_usec = 50000 }, cur;
+	struct sigaction sa = { .sa_handler = count_hit };
+	struct timespec t = { 0, 10000000 };
+
+	sigaction(SIGALRM, &sa, NULL);
+	timer_hits = 0;
+	CHECK(setitimer(ITIMER_REAL, &v, NULL) == 0, "setitimer(ITIMER_REAL)");
+	CHECK(getitimer(ITIMER_REAL, &cur) == 0 && cur.it_value.tv_usec > 0 &&
+	    cur.it_value.tv_usec <= 50000 && cur.it_interval.tv_usec == 50000,
+	    "getitimer reports what is left");
+	for (int i = 0; i < 40 && timer_hits < 3; i++)
+		nanosleep(&t, NULL);
+	CHECK(timer_hits >= 3, "an interval timer fires again and again");
+	struct itimerval off = { 0 };
+	setitimer(ITIMER_REAL, &off, NULL);
+	CHECK(alarm(0) == 0, "and setting it to zero disarms it");
+
+	sigaction(SIGVTALRM, &(struct sigaction){ .sa_handler = count_hit },
+	    NULL);
+	timer_hits = 0;
+	struct itimerval vt = { .it_value.tv_usec = 30000 };
+	setitimer(ITIMER_VIRTUAL, &vt, NULL);
+	for (volatile unsigned long n = 0; timer_hits == 0 && n < 4000000000UL;
+	    n++)
+		;
+	CHECK(timer_hits == 1, "ITIMER_VIRTUAL counts time spent running");
+
+	struct itimerval bad = { .it_value.tv_usec = 1000000 };
+	CHECK(setitimer(ITIMER_REAL, &bad, NULL) < 0, "tv_usec over 999999: EINVAL");
+}
+
 int main(void)
 {
 	test_handler();
@@ -231,5 +273,6 @@ int main(void)
 	test_alarm_and_sleep();
 	test_siglongjmp();
 	test_sigchld();
+	test_itimers();
 	return DONE();
 }

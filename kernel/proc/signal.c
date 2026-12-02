@@ -247,14 +247,29 @@ int signal_send_pgrp(pid_t pgid, int sig)
 	return found ? 0 : -ESRCH;
 }
 
+/* Called every tick: real-time timers that have come due. */
 void signal_check_alarms(void)
 {
 	for (struct proc *p = ptable; p < &ptable[NPROC]; p++) {
-		if (p->alarm_tick && p->alarm_tick <= ticks &&
+		if (p->real_deadline && p->real_deadline <= ticks &&
 		    p->state != P_UNUSED && p->state != P_ZOMBIE) {
-			p->alarm_tick = 0;
+			p->real_deadline = p->real_interval ?
+			    ticks + p->real_interval : 0;
 			signal_send(p, SIGALRM);
 		}
+	}
+}
+
+/* Called every tick for the running process: the CPU-time timers. */
+void signal_charge_timers(struct proc *p, bool user)
+{
+	if (user && p->virt_left && --p->virt_left == 0) {
+		p->virt_left = p->virt_interval;
+		signal_send(p, SIGVTALRM);
+	}
+	if (p->prof_left && --p->prof_left == 0) {
+		p->prof_left = p->prof_interval;
+		signal_send(p, SIGPROF);
 	}
 }
 

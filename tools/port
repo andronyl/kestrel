@@ -289,6 +289,8 @@ PATTERNS = [
     ("dependency", r"Package '([^']+)', required by"),
     ("program", r"Program '([^']+)' not found"),
     ("#error", r'error: "([^"]+)"'),
+    ("file", r"No rule to make target '([^']+)'"),
+    ("file", r"cannot find input file: `([^']+)'"),
 ]
 
 
@@ -351,6 +353,8 @@ def cmd_diagnose(args):
             else:
                 note = "declared in libc's headers" if declared else \
                     "not in libc's headers"
+        elif kind == "file":
+            note = "missing from the source (a stripped tarball?)"
         elif kind == "header":
             exists = os.path.exists(os.path.join(SYSROOT, "usr", "include",
                                                  what))

@@ -113,6 +113,10 @@ long sys_utimensat(int dirfd, const char *path,
 long sys_pipe2(int *fds, int flags);
 long sys_dup3(int oldfd, int newfd, int flags);
 long sys_statfs(const char *path, struct __k_statfs *sf);
+struct __k_itimerval;
+long sys_getitimer(int which, struct __k_itimerval *v);
+long sys_setitimer(int which, const struct __k_itimerval *new,
+    struct __k_itimerval *old);
 long sys_fstatfs(int fd, struct __k_statfs *sf);
 long sys_inotify_init1(int flags);
 long sys_inotify_add_watch(int fd, const char *path, uint32_t mask);

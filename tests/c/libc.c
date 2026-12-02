@@ -4,6 +4,11 @@
 #include <iconv.h>
 #include <sha1.h>
 #include <fnmatch.h>
+#include <glob.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <string.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <math.h>
 #include <regex.h>
@@ -480,6 +485,41 @@ static void test_search(void)
 	hdestroy();
 }
 
+static void test_glob(void)
+{
+	glob_t g;
+
+	mkdir("/tmp/globtest", 0755);
+	mkdir("/tmp/globtest/dir", 0755);
+	close(open("/tmp/globtest/a.c", O_CREAT | O_WRONLY, 0644));
+	close(open("/tmp/globtest/b.c", O_CREAT | O_WRONLY, 0644));
+	close(open("/tmp/globtest/.hidden.c", O_CREAT | O_WRONLY, 0644));
+	close(open("/tmp/globtest/dir/x.h", O_CREAT | O_WRONLY, 0644));
+
+	CHECK(glob("/tmp/globtest/*.c", 0, NULL, &g) == 0 && g.gl_pathc == 2 &&
+	    !strcmp(g.gl_pathv[0], "/tmp/globtest/a.c") &&
+	    !strcmp(g.gl_pathv[1], "/tmp/globtest/b.c"),
+	    "glob: sorted, and * skips dot files");
+	globfree(&g);
+	CHECK(glob("/tmp/globtest/*/*.h", GLOB_MARK, NULL, &g) == 0 &&
+	    g.gl_pathc == 1 && !strcmp(g.gl_pathv[0], "/tmp/globtest/dir/x.h"),
+	    "glob: wildcards in several components");
+	globfree(&g);
+	CHECK(glob("/tmp/globtest/d*", GLOB_MARK, NULL, &g) == 0 &&
+	    !strcmp(g.gl_pathv[0], "/tmp/globtest/dir/"), "glob: GLOB_MARK");
+	globfree(&g);
+	CHECK(glob("/tmp/globtest/*.z", 0, NULL, &g) == GLOB_NOMATCH,
+	    "glob: GLOB_NOMATCH");
+	CHECK(glob("/tmp/globtest/*.z", GLOB_NOCHECK, NULL, &g) == 0 &&
+	    g.gl_pathc == 1 && !strcmp(g.gl_pathv[0], "/tmp/globtest/*.z"),
+	    "glob: GLOB_NOCHECK");
+	globfree(&g);
+	CHECK(glob("/tmp/globtest/{a,dir/x}.{c,h}", GLOB_BRACE, NULL, &g) == 0 &&
+	    g.gl_pathc == 2, "glob: GLOB_BRACE");
+	globfree(&g);
+	system("rm -rf /tmp/globtest");
+}
+
 static void test_sha1(void)
 {
 	static const struct { const char *in; const char *hex; } v[] = {
@@ -595,5 +635,6 @@ int main(void)
 	test_stdio();
 	test_memstreams();
 	test_search();
+	test_glob();
 	return DONE();
 }

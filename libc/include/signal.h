@@ -66,6 +66,10 @@ int raise(int sig);
 void psignal(int sig, const char *msg);
 char *strsignal(int sig);
 
+/* Also in <pthread.h>; POSIX puts it here. */
+int pthread_sigmask(int how, const sigset_t *restrict set,
+    sigset_t *restrict old);
+
 __END_DECLS
 
 #endif

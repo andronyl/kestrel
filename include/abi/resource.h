@@ -2,6 +2,7 @@
 #ifndef _ABI_RESOURCE_H
 #define _ABI_RESOURCE_H
 
+#include <abi/time.h>
 #include <abi/types.h>
 
 #define RLIMIT_CPU	0	/* seconds of CPU time */
@@ -24,11 +25,6 @@ struct __k_rlimit {
 #define RUSAGE_SELF	0
 #define RUSAGE_CHILDREN	(-1)
 
-struct __k_timeval {
-	__k_time_t	tv_sec;
-	__k_int32	tv_usec;
-	__k_int32	__pad;
-};
 
 /* Only the times are maintained; the other fields read as zero. */
 struct __k_rusage {

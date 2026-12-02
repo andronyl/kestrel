@@ -710,3 +710,14 @@ char *getwd(char *buf)
 {
 	return getcwd(buf, PATH_MAX);
 }
+
+int getitimer(int which, struct itimerval *value)
+{
+	return __SC2(getitimer, which, value);
+}
+
+int setitimer(int which, const struct itimerval *restrict value,
+    struct itimerval *restrict old)
+{
+	return __SC3(setitimer, which, value, old);
+}

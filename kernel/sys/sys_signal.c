@@ -141,13 +141,101 @@ long sys_pause(void)
 	return -ERESTARTNOHAND;
 }
 
+/* alarm() is ITIMER_REAL in whole seconds, without an interval. */
 long sys_alarm(unsigned seconds)
 {
-	struct proc *p = current;
+	struct proc *p = current->leader;
 	unsigned remaining = 0;
 
-	if (p->alarm_tick > ticks)
-		remaining = (p->alarm_tick - ticks + HZ - 1) / HZ;
-	p->alarm_tick = seconds ? ticks + (uint64_t)seconds * HZ : 0;
+	if (p->real_deadline > ticks)
+		remaining = (p->real_deadline - ticks + HZ - 1) / HZ;
+	p->real_deadline = seconds ? ticks + (uint64_t)seconds * HZ : 0;
+	p->real_interval = 0;
 	return remaining;
+}
+
+#define USEC_PER_TICK	(1000000 / HZ)
+
+/* A time to ticks, rounded up so a timer never fires early. */
+static uint64_t to_ticks(const struct __k_timeval *tv)
+{
+	return (uint64_t)tv->tv_sec * HZ +
+	    (tv->tv_usec + USEC_PER_TICK - 1) / USEC_PER_TICK;
+}
+
+static void from_ticks(uint64_t t, struct __k_timeval *tv)
+{
+	tv->tv_sec = t / HZ;
+	tv->tv_usec = (t % HZ) * USEC_PER_TICK;
+	tv->__pad = 0;
+}
+
+static int get_timer(struct proc *p, int which, struct __k_itimerval *v)
+{
+	uint64_t left, interval;
+
+	switch (which) {
+	case ITIMER_REAL:
+		left = p->real_deadline > ticks ? p->real_deadline - ticks : 0;
+		interval = p->real_interval;
+		break;
+	case ITIMER_VIRTUAL:
+		left = p->virt_left;
+		interval = p->virt_interval;
+		break;
+	case ITIMER_PROF:
+		left = p->prof_left;
+		interval = p->prof_interval;
+		break;
+	default:
+		return -EINVAL;
+	}
+	from_ticks(left, &v->it_value);
+	from_ticks(interval, &v->it_interval);
+	return 0;
+}
+
+long sys_getitimer(int which, struct __k_itimerval *uv)
+{
+	struct __k_itimerval v;
+	int err = get_timer(current->leader, which, &v);
+
+	return err ? err : copy_to_user(uv, &v, sizeof(v));
+}
+
+long sys_setitimer(int which, const struct __k_itimerval *unew,
+    struct __k_itimerval *uold)
+{
+	struct proc *p = current->leader;
+	struct __k_itimerval v, old;
+	int err;
+
+	if (copy_from_user(&v, unew, sizeof(v)))
+		return -EFAULT;
+	if (v.it_value.tv_sec < 0 || v.it_value.tv_usec < 0 ||
+	    v.it_value.tv_usec >= 1000000 || v.it_interval.tv_sec < 0 ||
+	    v.it_interval.tv_usec < 0 || v.it_interval.tv_usec >= 1000000)
+		return -EINVAL;
+	if ((err = get_timer(p, which, &old)))
+		return err;
+
+	uint64_t value = to_ticks(&v.it_value);
+	uint32_t interval = to_ticks(&v.it_interval);
+	switch (which) {
+	case ITIMER_REAL:
+		p->real_deadline = value ? ticks + value : 0;
+		p->real_interval = interval;
+		break;
+	case ITIMER_VIRTUAL:
+		p->virt_left = value;
+		p->virt_interval = interval;
+		break;
+	case ITIMER_PROF:
+		p->prof_left = value;
+		p->prof_interval = interval;
+		break;
+	}
+	if (uold && copy_to_user(uold, &old, sizeof(old)))
+		return -EFAULT;
+	return 0;
 }

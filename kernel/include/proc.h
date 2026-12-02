@@ -123,7 +123,15 @@ struct proc {
 	bool		sig_restore_mask;
 	struct sighand	*sighand;
 	struct __k_siginfo sig_info[_NSIG];	/* for each pending signal */
-	uint64_t	alarm_tick;
+	/*
+	 * Interval timers, in ticks, kept in the leader.  ITIMER_REAL (and
+	 * alarm()) is a deadline; the other two count down as the process
+	 * runs.  An interval of 0 means the timer does not rearm.
+	 */
+	uint64_t	real_deadline;
+	uint32_t	real_interval;
+	uint32_t	virt_left, virt_interval;
+	uint32_t	prof_left, prof_interval;
 
 	uint8_t		fpu[FPU_STATE_SIZE] __attribute__((aligned(16)));
 
@@ -189,6 +197,7 @@ void signal_exec_reset(struct proc *p);
 bool signal_ignored(struct proc *p, int sig);
 bool signal_blocked(struct proc *p, int sig);
 void signal_check_alarms(void);
+void signal_charge_timers(struct proc *p, bool user);
 
 /* arch/i386/fpu.c */
 void fpu_init(void);

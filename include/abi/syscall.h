@@ -130,6 +130,8 @@
 #define SYS_inotify_rm_watch	118
 #define SYS_statfs		130
 #define SYS_fstatfs		131
+#define SYS_getitimer		132
+#define SYS_setitimer		133
 
 #define NR_SYSCALLS		150
 

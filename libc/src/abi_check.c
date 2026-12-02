@@ -69,6 +69,9 @@ _Static_assert(offsetof(siginfo_t, si_status) ==
 
 SAME_SIZE(statvfs, __k_statvfs);
 SAME_SIZE(statfs, __k_statfs);
+SAME_SIZE(timeval, __k_timeval);
+SAME_SIZE(itimerval, __k_itimerval);
+SAME_FIELD(itimerval, __k_itimerval, it_value);
 SAME_FIELD(statfs, __k_statfs, f_namelen);
 SAME_FIELD(statvfs, __k_statvfs, f_files);
 SAME_FIELD(statvfs, __k_statvfs, f_namemax);

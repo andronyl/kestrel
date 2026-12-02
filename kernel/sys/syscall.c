@@ -39,6 +39,7 @@ static const syscall_fn syscall_table[NR_SYSCALLS] = {
 	S(writev), S(thread_create), S(thread_exit), S(set_tls), S(gettid),
 	S(tgkill), S(futex), S(pipe2), S(dup3), S(inotify_init1),
 	S(inotify_add_watch), S(inotify_rm_watch), S(statfs), S(fstatfs),
+	S(getitimer), S(setitimer),
 };
 
 /*

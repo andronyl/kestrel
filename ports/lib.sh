@@ -108,9 +108,9 @@ gnu_prepare() {
 	done
 	# gnulib, in most GNU packages, finds a locale's name the way musl
 	# offers it only on Linux; Kestrel's libc offers it the same way.
-	grep -rl --include='*.c' 'defined __linux__ && HAVE_LANGINFO_H && defined NL_LOCALE_NAME' . 2>/dev/null |
+	grep -rl --include='*.c' 'defined __linux__ && HAVE_LANGINFO_H' . 2>/dev/null |
 	    while read -r f; do
-		sed -i 's/defined __linux__ && HAVE_LANGINFO_H && defined NL_LOCALE_NAME/(defined __linux__ || defined __kestrel__) \&\& HAVE_LANGINFO_H \&\& defined NL_LOCALE_NAME/' "$f"
+		sed -i 's/defined __linux__ && HAVE_LANGINFO_H/(defined __linux__ || defined __kestrel__) \&\& HAVE_LANGINFO_H/g' "$f"
 	done
 	# Keep the timestamps, or make would want to rerun autoconf.
 	find . -name configure | while read -r f; do

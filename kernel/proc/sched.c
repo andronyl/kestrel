@@ -204,6 +204,7 @@ void sched_tick(struct trapframe *tf)
 			current->utime++;
 		else
 			current->stime++;
+		signal_charge_timers(current->leader, trap_from_user(tf));
 		if (slice_left && --slice_left == 0)
 			need_resched = true;
 		check_cpu_limit(current);
