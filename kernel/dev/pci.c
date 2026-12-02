@@ -126,6 +126,31 @@ void pci_enable(const struct pci_dev *d)
 	pci_write(d, 0x04, (cmd & 0xffff) | 0x7);
 }
 
+void pci_intx_off(const struct pci_dev *d)
+{
+	pci_write(d, 0x04, (pci_read(d, 0x04) & 0xffff) | 0x400);
+}
+
+/* The capability list, if the status register says there is one. */
+uint8_t pci_next_cap(const struct pci_dev *d, uint8_t id, uint8_t prev)
+{
+	uint8_t off;
+
+	if (prev)
+		off = (pci_read(d, prev) >> 8) & 0xfc;
+	else if (pci_read(d, 0x04) & (0x10u << 16))
+		off = pci_read(d, 0x34) & 0xfc;
+	else
+		return 0;
+	/* A bound on the walk, in case the list loops. */
+	for (int i = 0; off && i < 48; i++) {
+		if ((pci_read(d, off) & 0xff) == id)
+			return off;
+		off = (pci_read(d, off) >> 8) & 0xfc;
+	}
+	return 0;
+}
+
 uint16_t pci_iobar(const struct pci_dev *d, int n)
 {
 	uint32_t bar = pci_read(d, 0x10 + 4 * n);
@@ -147,12 +172,17 @@ size_t pci_bar_size(const struct pci_dev *d, int n)
 	return mask ? ~mask + 1 : 0;
 }
 
-/* The address of a memory BAR (I/O BARs are not wanted here). */
+/*
+ * The address of a memory BAR: 0 for an I/O BAR, or for a 64-bit one the
+ * firmware put above 4 GiB, out of reach without PAE.
+ */
 uintptr_t pci_bar(const struct pci_dev *d, int n)
 {
 	uint32_t bar = pci_read(d, 0x10 + 4 * n);
 
 	if (bar & 1)
+		return 0;
+	if ((bar & 0x6) == 0x4 && n < 5 && pci_read(d, 0x14 + 4 * n))
 		return 0;
 	return bar & ~0xfu;
 }

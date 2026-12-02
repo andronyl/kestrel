@@ -1,10 +1,13 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * ATA disks on the legacy IDE ports (0x1f0 and 0x170, as the PIIX and
- * most other IDE controllers, VirtualBox's and QEMU's included, decode
- * them), driven by programmed I/O with polling.  48-bit LBA when the
- * drive has it, so disks over 128 GiB work.  ATAPI (CD) drives are
- * found and skipped.
+ * ATA disks on IDE controllers (PCI class 01:01), driven by programmed
+ * I/O with polling.  A channel in compatibility mode uses the legacy
+ * ports (0x1f0 and 0x170, as the PIIX and most other IDE controllers,
+ * VirtualBox's and QEMU's included, decode them); one in native mode,
+ * as on many SATA controllers set to IDE, has its ports in the PCI BARs.
+ * 48-bit LBA when the drive has it, so disks over 128 GiB work.  ATAPI
+ * (CD) drives are found and skipped.  A drive that stays busy is given a
+ * software reset rather than left to time out on every command.
  */
 #include <blk.h>
 #include <mm.h>
@@ -45,6 +48,17 @@ struct ata_drive {
 	char		model[41];
 };
 
+/*
+ * Status is not valid until 400 ns after a command or a drive select;
+ * four reads of the alternate status register take that long.
+ */
+static void settle(struct ata_drive *a)
+{
+	for (int i = 0; i < 4; i++)
+		inb(a->ctrl);
+}
+
+/* -EIO if the drive reports an error, -ETIMEDOUT if it stays busy. */
 static int wait_ready(struct ata_drive *a, bool drq)
 {
 	/* 30 s at most: a drive spinning up can take a while. */
@@ -60,7 +74,18 @@ static int wait_ready(struct ata_drive *a, bool drq)
 			return 0;
 		udelay(10);
 	}
-	return -EIO;
+	return -ETIMEDOUT;
+}
+
+/* Software reset of the channel (both drives), interrupts still off. */
+static void reset(struct ata_drive *a)
+{
+	printk("%s: not responding, resetting the channel\n", a->blk.name);
+	outb(a->ctrl, 0x06);
+	udelay(5);
+	outb(a->ctrl, 0x02);
+	udelay(2000);
+	wait_ready(a, false);
 }
 
 static void select_lba(struct ata_drive *a, uint64_t lba, unsigned count)
@@ -97,6 +122,7 @@ static int ata_rw(struct blkdev *d, uint64_t lba, unsigned count, void *buf,
 		outb(a->base + REG_COMMAND, write ?
 		    (a->lba48 ? CMD_WRITE_PIO_EXT : CMD_WRITE_PIO) :
 		    (a->lba48 ? CMD_READ_PIO_EXT : CMD_READ_PIO));
+		settle(a);
 		for (unsigned s = 0; s < n; s++) {
 			if ((err = wait_ready(a, true)))
 				break;
@@ -109,10 +135,15 @@ static int ata_rw(struct blkdev *d, uint64_t lba, unsigned count, void *buf,
 		if (write && !err) {
 			outb(a->base + REG_COMMAND, a->lba48 ? CMD_FLUSH_EXT :
 			    CMD_FLUSH);
+			settle(a);
 			err = wait_ready(a, false);
 		}
 		lba += n;
 		count -= n;
+	}
+	if (err == -ETIMEDOUT) {
+		reset(a);
+		err = -EIO;
 	}
 	return err;
 }
@@ -123,12 +154,13 @@ static bool identify(struct ata_drive *a)
 	uint16_t id[256];
 
 	outb(a->base + REG_DRIVE, 0xa0 | (a->slave << 4));
-	udelay(400);
+	settle(a);
 	outb(a->base + REG_COUNT, 0);
 	outb(a->base + REG_LBA0, 0);
 	outb(a->base + REG_LBA1, 0);
 	outb(a->base + REG_LBA2, 0);
 	outb(a->base + REG_COMMAND, CMD_IDENTIFY);
+	settle(a);
 	uint8_t st = inb(a->base + REG_STATUS);
 	if (st == 0 || st == 0xff)
 		return false;		/* nothing on this channel position */
@@ -136,7 +168,11 @@ static bool identify(struct ata_drive *a)
 	    ST_BSY); i++)
 		udelay(10);
 	/* ATAPI and SATA-in-legacy-mode signatures: not a plain disk. */
-	if (inb(a->base + REG_LBA1) || inb(a->base + REG_LBA2))
+	uint8_t sig1 = inb(a->base + REG_LBA1), sig2 = inb(a->base + REG_LBA2);
+	if (sig1 == 0x14 && sig2 == 0xeb)
+		printk("ata: ATAPI device at %x %s, skipped\n", a->base,
+		    a->slave ? "slave" : "master");
+	if (sig1 || sig2)
 		return false;
 	if (wait_ready(a, true))
 		return false;
@@ -160,36 +196,53 @@ static bool identify(struct ata_drive *a)
 	return true;
 }
 
+static void probe_channel(uint16_t base, uint16_t ctrl)
+{
+	if (inb(base + REG_STATUS) == 0xff)
+		return;		/* floating bus: no channel */
+	/* No interrupts: this driver polls. */
+	outb(ctrl, 0x02);
+	for (int sl = 0; sl < 2; sl++) {
+		struct ata_drive *a = kzalloc(sizeof(*a));
+		if (!a)
+			return;
+		a->base = base;
+		a->ctrl = ctrl;
+		a->slave = sl;
+		if (!identify(a)) {
+			kfree(a);
+			continue;
+		}
+		blk_name_sd(&a->blk);
+		a->blk.rw = ata_rw;
+		a->blk.priv = a;
+		a->blk.model = a->model;
+		blk_register(&a->blk);
+	}
+}
+
 void ata_init(void)
 {
-	static const uint16_t bases[2][2] = { { 0x1f0, 0x3f6 }, { 0x170, 0x376 } };
+	static const uint16_t legacy[2][2] = { { 0x1f0, 0x3f6 }, { 0x170, 0x376 } };
+	bool claimed[2] = { false, false };
 	struct pci_dev ide;
 
 	/* Legacy ports only answer if an IDE controller is there. */
-	if (!pci_find_class(PCI_CLASS_STORAGE, 0x01, 0xff, 0, &ide))
-		return;
-	pci_enable(&ide);
-	for (int ch = 0; ch < 2; ch++) {
-		if (inb(bases[ch][0] + REG_STATUS) == 0xff)
-			continue;	/* floating bus: no channel */
-		/* No interrupts: this driver polls. */
-		outb(bases[ch][1], 0x02);
-		for (int sl = 0; sl < 2; sl++) {
-			struct ata_drive *a = kzalloc(sizeof(*a));
-			if (!a)
-				return;
-			a->base = bases[ch][0];
-			a->ctrl = bases[ch][1];
-			a->slave = sl;
-			if (!identify(a)) {
-				kfree(a);
-				continue;
+	for (int n = 0; pci_find_class(PCI_CLASS_STORAGE, 0x01, 0xff, n, &ide);
+	    n++) {
+		pci_enable(&ide);
+		pci_intx_off(&ide);
+		for (int ch = 0; ch < 2; ch++) {
+			/* Programming interface bits 0 and 2: native mode. */
+			if (ide.progif & (1 << (2 * ch))) {
+				uint16_t base = pci_iobar(&ide, 2 * ch);
+				uint16_t ctrl = pci_iobar(&ide, 2 * ch + 1);
+				if (base && ctrl)
+					probe_channel(base, ctrl + 2);
+			} else if (!claimed[ch]) {
+				claimed[ch] = true;
+				probe_channel(legacy[ch][0], legacy[ch][1]);
 			}
-			blk_name_sd(&a->blk);
-			a->blk.rw = ata_rw;
-			a->blk.priv = a;
-			a->blk.model = a->model;
-			blk_register(&a->blk);
 		}
 	}
 }

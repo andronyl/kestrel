@@ -24,6 +24,10 @@ bool pci_find_class(uint8_t class, uint8_t subclass, uint8_t progif, int n,
     struct pci_dev *out);
 /* Let the device decode memory and I/O and master the bus (DMA). */
 void pci_enable(const struct pci_dev *d);
+/* Keep the device off its INTx line, for drivers that poll. */
+void pci_intx_off(const struct pci_dev *d);
+/* Offset of the next capability with this ID after prev (0: the first). */
+uint8_t pci_next_cap(const struct pci_dev *d, uint8_t id, uint8_t prev);
 /* Call fn for every function present. */
 void pci_foreach(void (*fn)(const struct pci_dev *d, void *arg), void *arg);
 
