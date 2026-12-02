@@ -6,6 +6,9 @@
  *   /proc/uptime         seconds since boot
  *   /proc/meminfo        physical memory usage
  *   /proc/mounts         mounted file systems, as "dev dir type opts 0 0"
+ *   /proc/partitions     disks and partitions, as on Linux: "major minor
+ *                        size-in-KiB name" under a header line
+ *   /proc/disks          whole disks and their models, as "name model"
  *   /proc/self           symbolic link to the caller's directory
  *   /proc/<pid>/stat     one line describing the process
  *   /proc/<pid>/exe      symbolic link to the program the process runs
@@ -15,6 +18,7 @@
  * Inodes are made up on lookup and freed when the last reference goes,
  * so nothing has to be updated when processes come and go.
  */
+#include <blk.h>
 #include <mm.h>
 #include <proc.h>
 #include <tty.h>
@@ -26,6 +30,8 @@ enum proc_node {
 	PN_UPTIME,
 	PN_MEMINFO,
 	PN_MOUNTS,
+	PN_PARTITIONS,
+	PN_DISKS,
 	PN_SELF,
 	PN_PID_DIR,
 	PN_PID_STAT,
@@ -34,7 +40,7 @@ enum proc_node {
 	PN_EXE,
 };
 
-#define TEXT_MAX	512
+#define TEXT_MAX	4096
 
 static struct inode *proc_root;
 static const struct inode_ops dir_iops, file_iops, fd_iops;
@@ -146,6 +152,10 @@ static int proc_lookup(struct inode *dir, const char *name, size_t len,
 			ino = new_node(PN_MEMINFO, 0, 0);
 		else if (name_is(name, len, "mounts"))
 			ino = new_node(PN_MOUNTS, 0, 0);
+		else if (name_is(name, len, "partitions"))
+			ino = new_node(PN_PARTITIONS, 0, 0);
+		else if (name_is(name, len, "disks"))
+			ino = new_node(PN_DISKS, 0, 0);
 		else if (name_is(name, len, "self"))
 			ino = new_node(PN_SELF, 0, 0);
 		else if ((pid = parse_pid(name, len)) > 0 && proc_find(pid))
@@ -263,6 +273,26 @@ static int render(struct inode *ino, char *buf)
 			    m[i].dev == DEV_PROCFS ? "ro,nosuid" : "rw");
 		return len;
 	}
+	case PN_PARTITIONS: {
+		int len = snprintf(buf, TEXT_MAX, "major minor  #blocks  name\n\n");
+		for (struct blkdev *d = blk_list(); d && len < TEXT_MAX;
+		    d = d->next)
+			len += snprintf(buf + len, TEXT_MAX - len,
+			    "%4u  %7u %10llu %s\n", MAJOR(d->rdev),
+			    MINOR(d->rdev), (unsigned long long)d->nsectors / 2,
+			    d->name);
+		return len;
+	}
+	case PN_DISKS: {
+		int len = 0;
+		for (struct blkdev *d = blk_list(); d && len < TEXT_MAX;
+		    d = d->next)
+			if (!d->partno)
+				len += snprintf(buf + len, TEXT_MAX - len,
+				    "%s %s\n", d->name,
+				    d->model ? d->model : "");
+		return len;
+	}
 	case PN_MEMINFO:
 		return snprintf(buf, TEXT_MAX,
 		    "MemTotal: %8u kB\nMemFree:  %8u kB\n",
@@ -334,7 +364,7 @@ static size_t emit(char *buf, size_t space, ino_t ino, off_t off,
 
 /*
  * Root offsets: 0 ".", 1 "..", 2 uptime, 3 meminfo, 4 mounts, 5 self,
- * then 6 + i for process table slot i.
+ * 6 partitions, 7 disks, then 8 + i for process table slot i.
  */
 static ssize_t proc_readdir(struct file *f, void *out, size_t len)
 {
@@ -400,8 +430,14 @@ static ssize_t proc_readdir(struct file *f, void *out, size_t len)
 		} else if (pos == 5) {
 			n = emit(buf + used, len - used, make_ino(PN_SELF, 0, 0),
 			    6, DT_LNK, "self");
-		} else if (pos - 6 < NPROC) {
-			struct proc *p = &ptable[pos - 6];
+		} else if (pos == 6) {
+			n = emit(buf + used, len - used,
+			    make_ino(PN_PARTITIONS, 0, 0), 7, DT_REG, "partitions");
+		} else if (pos == 7) {
+			n = emit(buf + used, len - used, make_ino(PN_DISKS, 0, 0),
+			    8, DT_REG, "disks");
+		} else if (pos - 8 < NPROC) {
+			struct proc *p = &ptable[pos - 8];
 			if (p->state == P_UNUSED || p->state == P_EMBRYO ||
 			    p->pid != p->tgid)
 				continue;
