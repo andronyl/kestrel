@@ -26,6 +26,7 @@ struct termios {
 int tcgetattr(int fd, struct termios *t);
 int tcsetattr(int fd, int action, const struct termios *t);
 int tcflush(int fd, int queue);
+int tcflow(int fd, int action);
 int tcdrain(int fd);
 pid_t tcgetpgrp(int fd);
 int tcsetpgrp(int fd, pid_t pgrp);

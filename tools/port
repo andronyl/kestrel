@@ -471,6 +471,11 @@ def cmd_new(args):
                     {"x", "y"}
             wanted |= set(re.findall(r"pkg_check_modules\(\w+\s+(?:REQUIRED\s+"
                                      r"|IMPORTED_TARGET\s+)*([\w.+-]+)", text))
+    # Words from macro arguments that are not module names: version
+    # variables, half-expanded names ("guile-$version"), comparisons.
+    wanted = {w for w in wanted
+              if re.match(r"^[A-Za-z][\w.+-]*[A-Za-z0-9+]$", w) and
+              "_" not in w and w not in ("x", "y")}
     deps, unknown = set(), []
     for mod in sorted(wanted):
         owner = pc_owner(mod)

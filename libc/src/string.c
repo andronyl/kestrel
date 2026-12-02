@@ -343,3 +343,28 @@ char *strndup(const char *s, size_t n)
 	p[len] = '\0';
 	return p;
 }
+
+void bcopy(const void *src, void *dst, size_t n)
+{
+	memmove(dst, src, n);
+}
+
+void bzero(void *s, size_t n)
+{
+	memset(s, 0, n);
+}
+
+int bcmp(const void *a, const void *b, size_t n)
+{
+	return memcmp(a, b, n);
+}
+
+char *index(const char *s, int c)
+{
+	return strchr(s, c);
+}
+
+char *rindex(const char *s, int c)
+{
+	return strrchr(s, c);
+}

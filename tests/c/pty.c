@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* Pseudo-terminals, and the shm_open directory. */
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pty.h>
@@ -116,6 +117,31 @@ static void test_ctty(void)
 	close(m);
 }
 
+/* ^S holds the terminal's output, ^Q lets it go; tcflow does the same. */
+static void test_flow(void)
+{
+	int m, s;
+
+	if (openpty(&m, &s, NULL, NULL, NULL) < 0) {
+		CHECK(0, "openpty");
+		return;
+	}
+	fcntl(s, F_SETFL, O_NONBLOCK);
+	write(m, "\023", 1);			/* ^S */
+	usleep(10000);
+	CHECK(write(s, "x", 1) < 0 && errno == EAGAIN,
+	    "^S stops output");
+	write(m, "\021", 1);			/* ^Q */
+	usleep(10000);
+	CHECK(write(s, "y", 1) == 1, "^Q starts it again");
+	tcflow(s, TCOOFF);
+	CHECK(write(s, "z", 1) < 0 && errno == EAGAIN, "tcflow(TCOOFF)");
+	tcflow(s, TCOON);
+	CHECK(write(s, "z", 1) == 1, "tcflow(TCOON)");
+	close(s);
+	close(m);
+}
+
 static void test_shm(void)
 {
 	int fd = shm_open("/kestrel-test", O_RDWR | O_CREAT | O_EXCL, 0600);
@@ -137,6 +163,7 @@ int main(void)
 	test_basics();
 	test_session();
 	test_ctty();
+	test_flow();
 	test_shm();
 	return DONE();
 }

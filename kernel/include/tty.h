@@ -41,6 +41,7 @@ struct tty {
 	unsigned		(*write_room)(struct tty *tty);
 	void			*driver;	/* the driver's own state */
 	bool			hungup;		/* the other side has gone */
+	bool			stopped;	/* output held: ^S, or tcflow() */
 };
 
 void tty_init(struct tty *tty, const char *name,

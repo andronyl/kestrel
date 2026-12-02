@@ -145,6 +145,10 @@ static void *read_file(const char *path, size_t *len)
 
 static uint64_t total_bytes, copied_bytes;
 
+/*
+ * Mount points are made empty in the copy; the test suite, which the
+ * live system carries for checking itself, is left out altogether.
+ */
 static int skipped(const char *path)
 {
 	static const char *const skip[] = { "/dev", "/proc", "/tmp", "/mnt" };
@@ -153,6 +157,11 @@ static int skipped(const char *path)
 		if (!strcmp(path, skip[i]))
 			return 1;
 	return 0;
+}
+
+static int omitted(const char *path)
+{
+	return !strcmp(path, "/test");
 }
 
 static void measure(const char *dir)
@@ -169,7 +178,7 @@ static void measure(const char *dir)
 			continue;
 		snprintf(path, sizeof(path), "%s/%s", strcmp(dir, "/") ? dir :
 		    "", de->d_name);
-		if (skipped(path) || lstat(path, &st) < 0)
+		if (skipped(path) || omitted(path) || lstat(path, &st) < 0)
 			continue;
 		if (S_ISDIR(st.st_mode))
 			measure(path);
@@ -253,7 +262,7 @@ static void copy_tree(const char *dir)
 		snprintf(from, sizeof(from), "%s/%s", strcmp(dir, "/") ? dir :
 		    "", de->d_name);
 		snprintf(to, sizeof(to), "%s%s", TARGET, from);
-		if (lstat(from, &st) < 0)
+		if (omitted(from) || lstat(from, &st) < 0)
 			continue;
 		if (skipped(from)) {
 			mkdir(to, st.st_mode & 07777);
