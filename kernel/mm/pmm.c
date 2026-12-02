@@ -84,8 +84,16 @@ void pmm_init(struct multiboot_info *mbi)
 	pmm_reserve(0, 0x100000);
 	pmm_reserve(V2P(_kernel_start), V2P(_kernel_end));
 
+	/*
+	 * The modules, and the boot loader's description of them, which is
+	 * read once drivers have started allocating memory.  QEMU puts it
+	 * just past the modules, above the first megabyte.
+	 */
+	pmm_reserve(V2P(mbi), V2P(mbi) + sizeof(*mbi));
 	if (mbi->flags & MB_INFO_MODS) {
 		struct multiboot_module *mods = P2V(mbi->mods_addr);
+		pmm_reserve(mbi->mods_addr,
+		    mbi->mods_addr + mbi->mods_count * sizeof(*mods));
 		for (uint32_t i = 0; i < mbi->mods_count; i++)
 			pmm_reserve(mods[i].mod_start, mods[i].mod_end);
 	}
