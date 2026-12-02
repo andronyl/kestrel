@@ -704,3 +704,9 @@ int fstatfs(int fd, struct statfs *buf)
 {
 	return __SC2(fstatfs, fd, buf);
 }
+
+/* The old form of getcwd, for a buffer of PATH_MAX bytes. */
+char *getwd(char *buf)
+{
+	return getcwd(buf, PATH_MAX);
+}

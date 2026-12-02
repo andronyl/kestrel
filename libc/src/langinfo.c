@@ -3,6 +3,8 @@
 #include <langinfo.h>
 #include <stdbool.h>
 
+#include "internal.h"
+
 extern bool __ctype_utf8;
 
 static const char *const days[] = {
@@ -52,6 +54,10 @@ char *nl_langinfo(nl_item item)
 
 char *nl_langinfo_l(nl_item item, locale_t loc)
 {
-	(void)loc;
+	/* As musl: the name of the locale a category of loc is set to. */
+	if ((item & 0xffff) == 0xffff)
+		return (char *)__locale_name(loc, item >> 16);
+	if (item == CODESET)
+		return __locale_utf8(loc) ? "UTF-8" : "ANSI_X3.4-1968";
 	return nl_langinfo(item);
 }

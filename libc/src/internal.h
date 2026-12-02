@@ -98,4 +98,10 @@ void __restore_rt(void);
 int __cxa_atexit(void (*fn)(void *), void *arg, void *dso);
 void __cxa_finalize(void *dso);
 
+/* locale.c: what nl_langinfo_l needs to know of a locale_t. */
+#include <locale.h>
+#include <stdbool.h>
+const char *__locale_name(locale_t loc, int category);
+bool __locale_utf8(locale_t loc);
+
 #endif

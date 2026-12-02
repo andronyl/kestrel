@@ -65,6 +65,9 @@ __BEGIN_DECLS
 #define ABMON_11 (ABMON_1 + 10)
 #define ABMON_12 (ABMON_1 + 11)
 
+/* The name of the locale a category is set to, as musl spells it. */
+#define NL_LOCALE_NAME(category)	(((category) << 16) | 0xffff)
+
 char *nl_langinfo(nl_item item);
 char *nl_langinfo_l(nl_item item, locale_t loc);
 

@@ -106,6 +106,12 @@ gnu_prepare() {
 		mv "$f" "$f.orig"
 		cp "$toolchain/config.sub" "$f"
 	done
+	# gnulib, in most GNU packages, finds a locale's name the way musl
+	# offers it only on Linux; Kestrel's libc offers it the same way.
+	grep -rl --include='*.c' 'defined __linux__ && HAVE_LANGINFO_H && defined NL_LOCALE_NAME' . 2>/dev/null |
+	    while read -r f; do
+		sed -i 's/defined __linux__ && HAVE_LANGINFO_H && defined NL_LOCALE_NAME/(defined __linux__ || defined __kestrel__) \&\& HAVE_LANGINFO_H \&\& defined NL_LOCALE_NAME/' "$f"
+	done
 	# Keep the timestamps, or make would want to rerun autoconf.
 	find . -name configure | while read -r f; do
 		cp -p "$f" "$f.stamp"

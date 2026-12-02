@@ -205,6 +205,8 @@ int getopt(int argc, char *const argv[], const char *optstring);
 
 int daemon(int nochdir, int noclose);
 
+char *getwd(char *buf);
+
 __END_DECLS
 
 #endif

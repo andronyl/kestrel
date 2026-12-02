@@ -11,6 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "internal.h"
+
 /* Multibyte conversions use UTF-8 when set (wchar.c). */
 bool __ctype_utf8;
 
@@ -85,6 +87,19 @@ locale_t newlocale(int mask, const char *name, locale_t base)
 		return &c_locale;
 	errno = ENOENT;
 	return NULL;
+}
+
+/* For nl_langinfo_l(NL_LOCALE_NAME(category), loc). */
+const char *__locale_name(locale_t loc, int category)
+{
+	if (loc == LC_GLOBAL_LOCALE)
+		return setlocale(category, NULL);
+	return loc->utf8 ? "C.UTF-8" : "C";
+}
+
+bool __locale_utf8(locale_t loc)
+{
+	return loc == LC_GLOBAL_LOCALE ? __ctype_utf8 : loc->utf8;
 }
 
 locale_t duplocale(locale_t loc)
