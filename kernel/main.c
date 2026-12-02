@@ -85,6 +85,7 @@ static void mount_initial_fs(struct multiboot_info *mbi)
 static void storage_init(void)
 {
 	ata_init();
+	ahci_init();
 }
 
 __noreturn void kmain(uint32_t magic, uint32_t mbi_phys)
