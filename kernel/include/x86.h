@@ -83,6 +83,13 @@ static inline uint32_t read_eflags(void)
 	return f;
 }
 
+/*
+ * Keep the compiler from moving memory accesses across this point, as
+ * around handing descriptors to a device: x86 itself keeps stores to
+ * memory and to device registers in order.
+ */
+static inline void barrier(void) { __asm__ volatile("" ::: "memory"); }
+
 static inline void cli(void) { __asm__ volatile("cli" ::: "memory"); }
 static inline void sti(void) { __asm__ volatile("sti" ::: "memory"); }
 static inline void hlt(void) { __asm__ volatile("hlt"); }
